@@ -3,12 +3,12 @@ generator client {
 }
 
 datasource db {
-  // Local dev: "sqlite" + DATABASE_URL="file:./dev.db" in .env.
-  // Deploying: change provider to "postgresql" and point DATABASE_URL at
-  // Neon/Supabase, then run `npx prisma migrate deploy`. No other code
-  // changes needed (Decimal fields intentionally have no @db native type
-  // so they stay portable across both providers).
-  provider = "sqlite"
+  // Deployed (Vercel + Neon): "postgresql", DATABASE_URL from Vercel env vars.
+  // Local dev without a hosted DB: switch provider back to "sqlite" and set
+  // DATABASE_URL="file:./dev.db" in .env. No other code changes needed
+  // (Decimal fields intentionally have no @db native type so they stay
+  // portable across both providers).
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

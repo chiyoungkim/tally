@@ -46,3 +46,6 @@ next-env.d.ts
 
 # local Claude Code permission grants (machine-specific)
 .claude/settings.local.json
+
+.vercel
+.env*
