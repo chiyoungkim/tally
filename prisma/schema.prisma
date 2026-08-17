@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Local dev: "sqlite" + DATABASE_URL="file:./dev.db" in .env.
+  // Deploying: change provider to "postgresql" and point DATABASE_URL at
+  // Neon/Supabase, then run `npx prisma migrate deploy`. No other code
+  // changes needed (Decimal fields intentionally have no @db native type
+  // so they stay portable across both providers).
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum Category {
+  FOOD
+  RENT
+  TRAVEL
+  UTILITIES
+  GROCERIES
+  TRANSPORT
+  FUN
+  OTHER
+}
+
+enum SplitType {
+  EQUAL
+  EXACT
+  PERCENTAGE
+  SHARES
+  ITEMIZED
+}
+
+enum ExpenseStatus {
+  DRAFT // recurring instance not yet posted, still editable
+  POSTED
+}
+
+enum SettlementMethod {
+  CASH
+  VENMO
+  ZELLE
+  PAYPAL
+  BANK_TRANSFER
+  OTHER
+}
+
+enum RecurrenceInterval {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum AuditEntityType {
+  EXPENSE
+  SETTLEMENT
+  GROUP
+  RECURRING_EXPENSE
+  PERSON
+}
+
+model Settings {
+  id           Int    @id @default(1)
+  homeCurrency String @default("USD")
+}
+
+model Person {
+  id            String    @id @default(cuid())
+  name          String
+  email         String?   @unique // null for ghost people
+  passwordHash  String? // null for ghost people (they never log in)
+  emailVerified DateTime?
+  image         String?
+  isGhost       Boolean   @default(false)
+  role          Role      @default(MEMBER)
+  createdAt     DateTime  @default(now())
+  archivedAt    DateTime? // hidden from active pickers but keeps all history intact
+
+  createdById   String?
+  createdBy     Person?   @relation("PersonCreatedBy", fields: [createdById], references: [id])
+  createdPeople Person[]  @relation("PersonCreatedBy")
+
+  accounts              Account[]
+  sessions              Session[]
+  groupMembers          GroupMember[]
+  payments              ExpensePayment[]
+  splits                ExpenseSplit[]
+  itemAssignments       ExpenseItemAssignment[]
+  paidSettlements       Settlement[]            @relation("SettlementFrom")
+  receivedSettlements   Settlement[]            @relation("SettlementTo")
+  createdExpenses       Expense[]               @relation("ExpenseCreatedBy")
+  createdSettlements    Settlement[]            @relation("SettlementCreatedBy")
+  recurringExpensesPaid RecurringExpense[]      @relation("RecurringExpensePayer")
+  auditLogs             AuditLog[]
+
+  @@map("people")
+}
+
+// --- NextAuth required models (kept for future OAuth/magic-link support) ---
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  person Person @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  person Person @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Group {
+  id         String    @id @default(cuid())
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  // Optional saved default split applied when adding new expenses to this
+  // group (quick-add and the full form both pre-fill from it, still
+  // overridable per-expense). Null splitType means "equal" -- no rule set.
+  defaultSplitType   SplitType?
+  defaultSplitValues Json? // { personId: percentage-or-shares }, matches defaultSplitType
+
+  members           GroupMember[]
+  expenses          Expense[]
+  settlements       Settlement[]
+  recurringExpenses RecurringExpense[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId  String
+  personId String
+  joinedAt DateTime @default(now())
+
+  group  Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, personId])
+  @@map("group_members")
+}
+
+model ExchangeRate {
+  currency   String   @id // e.g. "EUR"
+  rateToHome Decimal // 1 unit of `currency` = rateToHome home-currency units
+  updatedAt  DateTime @updatedAt
+
+  @@map("exchange_rates")
+}
+
+model Expense {
+  id          String        @id @default(cuid())
+  description String
+  amount      Decimal
+  currency    String        @default("USD")
+  date        DateTime
+  category    Category      @default(OTHER)
+  splitType   SplitType     @default(EQUAL)
+  status      ExpenseStatus @default(POSTED)
+  taxAmount   Decimal? // itemized: distributed proportionally
+  tipAmount   Decimal?
+  receiptUrl  String?
+  notes       String?
+
+  groupId String?
+  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  recurringExpenseId String?
+  recurringExpense   RecurringExpense? @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
+
+  createdById String
+  createdBy   Person @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // soft delete; audit trail stays intact
+
+  payments ExpensePayment[]
+  splits   ExpenseSplit[]
+  items    ExpenseItem[]
+
+  @@index([groupId])
+  @@index([date])
+  @@map("expenses")
+}
+
+// who paid, and how much of the total (supports multiple payers)
+model ExpensePayment {
+  id        String  @id @default(cuid())
+  expenseId String
+  personId  String
+  amount    Decimal
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  person  Person  @relation(fields: [personId], references: [id])
+
+  @@unique([expenseId, personId])
+  @@index([personId])
+  @@map("expense_payments")
+}
+
+// how much each person owes for this expense - always the final computed
+// amount regardless of splitType; shareValue preserves the original input
+// (percentage or share count) so the method stays editable in the UI
+model ExpenseSplit {
+  id         String   @id @default(cuid())
+  expenseId  String
+  personId   String
+  amount     Decimal
+  shareValue Decimal? // percentage (0-100) or share count, depending on splitType
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  person  Person  @relation(fields: [personId], references: [id])
+
+  @@unique([expenseId, personId])
+  @@index([personId])
+  @@map("expense_splits")
+}
+
+// itemized split: line items on a receipt
+model ExpenseItem {
+  id          String  @id @default(cuid())
+  expenseId   String
+  description String
+  amount      Decimal
+
+  expense     Expense                 @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  assignments ExpenseItemAssignment[]
+
+  @@map("expense_items")
+}
+
+// which people share an item, weighted (default 1 = equal split of that item)
+model ExpenseItemAssignment {
+  itemId   String
+  personId String
+  weight   Decimal @default(1)
+
+  item   ExpenseItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  person Person      @relation(fields: [personId], references: [id])
+
+  @@id([itemId, personId])
+  @@map("expense_item_assignments")
+}
+
+model RecurringExpense {
+  id             String             @id @default(cuid())
+  description    String
+  amount         Decimal
+  currency       String             @default("USD")
+  category       Category           @default(OTHER)
+  splitType      SplitType          @default(EQUAL)
+  groupId        String?
+  group          Group?             @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  payerId        String
+  payer          Person             @relation("RecurringExpensePayer", fields: [payerId], references: [id])
+  splitTemplate  Json // [{ personId, value? }] interpreted per splitType
+  interval       RecurrenceInterval
+  dayOfPeriod    Int // day-of-month (1-31) or day-of-week (0-6)
+  nextOccurrence DateTime
+  leadDays       Int                @default(3) // create DRAFT expense this many days ahead
+  active         Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+
+  expenses Expense[]
+
+  @@map("recurring_expenses")
+}
+
+model Settlement {
+  id           String           @id @default(cuid())
+  fromPersonId String // who paid
+  toPersonId   String // who received
+  amount       Decimal
+  currency     String           @default("USD")
+  method       SettlementMethod @default(OTHER)
+  date         DateTime         @default(now())
+  note         String?
+  groupId      String?
+  group        Group?           @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  createdById String
+  createdBy   Person @relation("SettlementCreatedBy", fields: [createdById], references: [id])
+  fromPerson  Person @relation("SettlementFrom", fields: [fromPersonId], references: [id])
+  toPerson    Person @relation("SettlementTo", fields: [toPersonId], references: [id])
+
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@index([fromPersonId])
+  @@index([toPersonId])
+  @@map("settlements")
+}
+
+model AuditLog {
+  id          String          @id @default(cuid())
+  entityType  AuditEntityType
+  entityId    String
+  action      AuditAction
+  changes     Json // { field: { old, new } }
+  changedById String
+  changedBy   Person          @relation(fields: [changedById], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

@@ -1,0 +1,96 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Card, CardContent } from "@/components/ui/card";
+import { PersonAvatar } from "@/components/person-avatar";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { formatMoney } from "@/lib/money";
+import { Search } from "lucide-react";
+import { PersonSettingsMenu } from "./person-settings-menu";
+
+type PersonRow = {
+  id: string;
+  name: string;
+  email: string | null;
+  isGhost: boolean;
+  hasPassword: boolean;
+  archivedAt: string | null;
+  netAmount: number; // positive = they owe you, negative = you owe them, 0 = settled
+};
+
+export function PeopleList({
+  people,
+  homeCurrency,
+  isAdmin,
+}: {
+  people: PersonRow[];
+  homeCurrency: string;
+  isAdmin: boolean;
+}) {
+  const [query, setQuery] = useState("");
+
+  const filtered = people.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <div>
+      {people.length > 5 && (
+        <div className="relative mb-4">
+          <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search people..."
+            className="pl-8"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        {people.length === 0 && (
+          <p className="text-sm text-muted-foreground">No one else yet. Add a person to start tracking balances.</p>
+        )}
+        {people.length > 0 && filtered.length === 0 && (
+          <p className="text-sm text-muted-foreground">No one matches &ldquo;{query}&rdquo;.</p>
+        )}
+        {filtered.map((person) => {
+          const owesYou = person.netAmount > 0;
+          const youOwe = person.netAmount < 0;
+
+          return (
+            <Card key={person.id} className="transition-colors hover:bg-muted/50">
+              <CardContent className="flex items-center justify-between py-3">
+                <Link href={`/people/${person.id}`} className="flex flex-1 items-center gap-3">
+                  <PersonAvatar id={person.id} name={person.name} />
+                  <div>
+                    <div className="font-medium">{person.name}</div>
+                    <div className="mt-0.5 flex gap-1">
+                      {person.isGhost && <Badge variant="secondary">Ghost</Badge>}
+                      {person.archivedAt && <Badge variant="secondary">Archived</Badge>}
+                    </div>
+                  </div>
+                </Link>
+                <Link href={`/people/${person.id}`} className="text-right">
+                  {person.netAmount === 0 ? (
+                    <span className="text-sm text-muted-foreground">settled up</span>
+                  ) : (
+                    <>
+                      <div className={owesYou ? "text-sm font-medium text-emerald-600" : "text-sm font-medium text-red-600"}>
+                        {formatMoney(Math.abs(person.netAmount), homeCurrency)}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {owesYou ? "owes you" : youOwe ? "you owe" : ""}
+                      </div>
+                    </>
+                  )}
+                </Link>
+                {isAdmin && <PersonSettingsMenu person={person} />}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

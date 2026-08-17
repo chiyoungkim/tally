@@ -1,0 +1,102 @@
+import { z } from "zod";
+import Decimal from "decimal.js";
+import { prisma } from "./prisma";
+import { recordAudit } from "./audit";
+import { equalSplit, sharesSplit, percentageSplit, sumDecimals } from "./split";
+import { CATEGORIES } from "./categories";
+import type { Category, SplitType } from "@prisma/client";
+
+const decimalString = z.string().refine((v) => !new Decimal(v || "0").isNaN(), "Invalid amount");
+
+export const quickAddSchema = z.object({
+  amount: z.coerce.number().positive("Enter an amount"),
+  description: z.string().trim().min(1, "Add a short description").max(200),
+  targetType: z.enum(["person", "group"]),
+  targetId: z.string().min(1, "Pick who this is with"),
+  category: z.enum(CATEGORIES as [string, ...string[]]),
+  splitType: z.enum(["EQUAL", "EXACT", "PERCENTAGE", "SHARES"]).default("EQUAL"),
+  splitValues: z.record(z.string(), decimalString).optional(),
+});
+
+export type QuickAddInput = z.infer<typeof quickAddSchema>;
+
+/** Shared by the quick-add server action and the offline-sync API route. */
+export async function quickAddExpense(
+  userId: string,
+  input: QuickAddInput,
+): Promise<{ error?: string; expenseId?: string; groupId?: string | null; targetId?: string }> {
+  const { amount, description, targetType, targetId, category, splitType, splitValues } = input;
+
+  let participantIds: string[];
+  let groupId: string | null = null;
+
+  if (targetType === "group") {
+    const members = await prisma.groupMember.findMany({ where: { groupId: targetId } });
+    if (members.length === 0) return { error: "That group has no members." };
+    participantIds = members.map((m) => m.personId);
+    groupId = targetId;
+  } else {
+    if (targetId === userId) return { error: "Pick someone other than yourself." };
+    participantIds = [userId, targetId];
+  }
+
+  const amountDecimal = new Decimal(amount).toDecimalPlaces(2);
+
+  let splits: Map<string, Decimal>;
+  switch (splitType) {
+    case "EXACT": {
+      const entries = participantIds.map((id) => [id, new Decimal(splitValues?.[id] ?? "0")] as const);
+      const total = sumDecimals(entries.map(([, v]) => v));
+      if (!total.eq(amountDecimal)) return { error: "Exact amounts must add up to the total" };
+      splits = new Map(entries);
+      break;
+    }
+    case "PERCENTAGE": {
+      const entries = participantIds.map((id) => [id, new Decimal(splitValues?.[id] ?? "0")] as const);
+      const total = sumDecimals(entries.map(([, v]) => v));
+      if (!total.eq(100)) return { error: "Percentages must add up to 100" };
+      splits = percentageSplit(amountDecimal, new Map(entries));
+      break;
+    }
+    case "SHARES": {
+      const entries = participantIds.map((id) => [id, new Decimal(splitValues?.[id] ?? "0")] as const);
+      const total = sumDecimals(entries.map(([, v]) => v));
+      if (total.lte(0)) return { error: "Add at least one share" };
+      splits = sharesSplit(amountDecimal, new Map(entries));
+      break;
+    }
+    case "EQUAL":
+    default:
+      splits = equalSplit(amountDecimal, participantIds);
+      break;
+  }
+
+  const expense = await prisma.expense.create({
+    data: {
+      description,
+      amount: amountDecimal.toString(),
+      date: new Date(),
+      category: category as Category,
+      splitType: splitType as SplitType,
+      groupId,
+      createdById: userId,
+      payments: { create: [{ personId: userId, amount: amountDecimal.toString() }] },
+      splits: {
+        create: Array.from(splits.entries()).map(([personId, amt]) => ({
+          personId,
+          amount: amt.toString(),
+          shareValue:
+            splitType === "PERCENTAGE" || splitType === "SHARES" ? (splitValues?.[personId] ?? null) : null,
+        })),
+      },
+    },
+  });
+
+  await recordAudit("EXPENSE", expense.id, "CREATE", userId, {
+    description,
+    amount: amountDecimal.toString(),
+    quickAdd: true,
+  });
+
+  return { expenseId: expense.id, groupId, targetId };
+}

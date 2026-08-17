@@ -1,0 +1,166 @@
+"use server";
+
+import { z } from "zod";
+import bcrypt from "bcryptjs";
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/session";
+import { recordAudit } from "@/lib/audit";
+
+const createPersonSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(100),
+    isGhost: z.boolean(),
+    email: z.email().optional().or(z.literal("")),
+    password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
+  })
+  .refine((data) => data.isGhost || data.email, {
+    message: "Email is required for people who will log in",
+    path: ["email"],
+  })
+  .refine((data) => data.isGhost || data.password, {
+    message: "Password is required for people who will log in",
+    path: ["password"],
+  });
+
+export async function createPersonAction(
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
+  const admin = await requireAdmin();
+
+  const isGhost = formData.get("isGhost") === "on";
+  const parsed = createPersonSchema.safeParse({
+    name: formData.get("name"),
+    isGhost,
+    email: formData.get("email") ?? "",
+    password: formData.get("password") ?? "",
+  });
+
+  if (!parsed.success) {
+    return parsed.error.issues[0]?.message ?? "Invalid input";
+  }
+
+  const { name, email, password } = parsed.data;
+
+  if (email) {
+    const existing = await prisma.person.findUnique({ where: { email } });
+    if (existing) return "That email is already in use.";
+  }
+
+  const person = await prisma.person.create({
+    data: {
+      name,
+      isGhost,
+      email: isGhost ? null : email || null,
+      passwordHash: isGhost ? null : password ? await bcrypt.hash(password, 12) : null,
+      createdById: admin.id,
+    },
+  });
+
+  await recordAudit("PERSON", person.id, "CREATE", admin.id, { name, isGhost });
+  revalidatePath("/people");
+}
+
+const updatePersonSchema = z.object({
+  personId: z.string().min(1),
+  name: z.string().trim().min(1, "Name is required").max(100),
+  isGhost: z.boolean(),
+  email: z.email().optional().or(z.literal("")),
+  password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
+});
+
+export async function updatePersonAction(
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
+  const admin = await requireAdmin();
+
+  const isGhost = formData.get("isGhost") === "on";
+  const parsed = updatePersonSchema.safeParse({
+    personId: formData.get("personId"),
+    name: formData.get("name"),
+    isGhost,
+    email: formData.get("email") ?? "",
+    password: formData.get("password") ?? "",
+  });
+
+  if (!parsed.success) {
+    return parsed.error.issues[0]?.message ?? "Invalid input";
+  }
+
+  const { personId, name, email, password } = parsed.data;
+
+  const existing = await prisma.person.findUnique({ where: { id: personId } });
+  if (!existing) return "Person not found";
+
+  if (!isGhost && !email) return "Email is required for people who will log in";
+  if (!isGhost && !existing.passwordHash && !password) return "Password is required for people who will log in";
+
+  if (!isGhost && email && email !== existing.email) {
+    const emailTaken = await prisma.person.findUnique({ where: { email } });
+    if (emailTaken && emailTaken.id !== personId) return "That email is already in use.";
+  }
+
+  await prisma.person.update({
+    where: { id: personId },
+    data: {
+      name,
+      isGhost,
+      email: isGhost ? null : email || null,
+      passwordHash: isGhost ? null : password ? await bcrypt.hash(password, 12) : existing.passwordHash,
+    },
+  });
+
+  await recordAudit("PERSON", personId, "UPDATE", admin.id, { name, isGhost });
+  revalidatePath("/people");
+  revalidatePath(`/people/${personId}`);
+}
+
+export async function setPersonArchivedAction(personId: string, archived: boolean): Promise<void> {
+  const admin = await requireAdmin();
+
+  await prisma.person.update({
+    where: { id: personId },
+    data: { archivedAt: archived ? new Date() : null },
+  });
+
+  await recordAudit("PERSON", personId, "UPDATE", admin.id, { archived });
+  revalidatePath("/people");
+  revalidatePath(`/people/${personId}`);
+}
+
+/**
+ * Hard-deletes a person, but only if they have zero associated records --
+ * any financial or activity history blocks deletion, since removing it
+ * would corrupt other people's balance history. Archive instead in that case.
+ */
+export async function deletePersonAction(personId: string): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  if (personId === admin.id) return { error: "You can't delete yourself." };
+
+  const [groupCount, paymentCount, splitCount, itemAssignCount, settlementCount, expenseCount, recurringCount, auditCount] =
+    await Promise.all([
+      prisma.groupMember.count({ where: { personId } }),
+      prisma.expensePayment.count({ where: { personId } }),
+      prisma.expenseSplit.count({ where: { personId } }),
+      prisma.expenseItemAssignment.count({ where: { personId } }),
+      prisma.settlement.count({ where: { OR: [{ fromPersonId: personId }, { toPersonId: personId }] } }),
+      prisma.expense.count({ where: { createdById: personId } }),
+      prisma.recurringExpense.count({ where: { payerId: personId } }),
+      prisma.auditLog.count({ where: { changedById: personId } }),
+    ]);
+
+  const hasHistory =
+    groupCount + paymentCount + splitCount + itemAssignCount + settlementCount + expenseCount + recurringCount + auditCount >
+    0;
+
+  if (hasHistory) {
+    return { error: "This person has activity history and can't be deleted. Archive them instead." };
+  }
+
+  await prisma.person.delete({ where: { id: personId } });
+  await recordAudit("PERSON", personId, "DELETE", admin.id, {});
+  revalidatePath("/people");
+  return {};
+}
