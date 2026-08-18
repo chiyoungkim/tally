@@ -8,7 +8,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLinkItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -31,10 +30,10 @@ export function UserMenu({
         <PersonAvatar id={id} name={name} size="sm" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuLabel className="flex flex-col gap-0.5 px-1.5 py-1">
+        <div className="flex flex-col gap-0.5 px-1.5 py-1">
           <span className="text-sm font-medium text-foreground">{name}</span>
           <span className="truncate text-xs font-normal text-muted-foreground">{email}</span>
-        </DropdownMenuLabel>
+        </div>
         <DropdownMenuSeparator />
         <DropdownMenuLinkItem render={<Link href="/account" />} closeOnClick>
           <User className="size-4" />
