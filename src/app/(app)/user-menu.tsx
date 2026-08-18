@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -35,15 +36,15 @@ export function UserMenu({
           <span className="truncate text-xs font-normal text-muted-foreground">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link href="/account" />}>
+        <DropdownMenuLinkItem render={<Link href="/account" />} closeOnClick>
           <User className="size-4" />
           Account
-        </DropdownMenuItem>
+        </DropdownMenuLinkItem>
         {isAdmin && (
-          <DropdownMenuItem render={<Link href="/settings" />}>
+          <DropdownMenuLinkItem render={<Link href="/settings" />} closeOnClick>
             <Settings className="size-4" />
             Settings
-          </DropdownMenuItem>
+          </DropdownMenuLinkItem>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => signOutAction()}>

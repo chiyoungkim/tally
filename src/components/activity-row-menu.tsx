@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
 } from "@/components/ui/dropdown-menu";
 import { deleteExpenseAction } from "@/app/(app)/expenses/actions";
 import { deleteSettlementAction } from "@/app/(app)/settle/actions";
@@ -37,10 +38,10 @@ export function ActivityRowMenu({
           <MoreVertical className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem render={<Link href={editHref} />}>
+          <DropdownMenuLinkItem render={<Link href={editHref} />} closeOnClick>
             <Pencil className="size-4" />
             Edit
-          </DropdownMenuItem>
+          </DropdownMenuLinkItem>
           <DropdownMenuItem
             variant="destructive"
             onClick={() => {
