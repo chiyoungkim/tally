@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { OfflineSync } from "@/components/offline-sync";
 import { Nav } from "./nav";
-import { SignOutButton } from "./sign-out-button";
-import { Plus, Settings } from "lucide-react";
+import { UserMenu } from "./user-menu";
+import { Plus } from "lucide-react";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -31,15 +31,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Plus className="size-4" />
             Add
           </Button>
-          <span className="hidden sm:inline text-sm text-muted-foreground">
-            {session.user.name}
-          </span>
-          {session.user.role === "ADMIN" && (
-            <Button render={<Link href="/settings" />} nativeButton={false} variant="ghost" size="icon-sm">
-              <Settings className="size-4" />
-            </Button>
-          )}
-          <SignOutButton />
+          <UserMenu
+            id={session.user.id}
+            name={session.user.name ?? "You"}
+            email={session.user.email ?? ""}
+            isAdmin={session.user.role === "ADMIN"}
+          />
         </div>
       </header>
       <main className="flex-1 px-4 py-6 pb-20 sm:pb-6">{children}</main>
