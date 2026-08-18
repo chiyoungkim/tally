@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
@@ -33,7 +33,7 @@ export default async function OccasionDetailPage({ params }: { params: Promise<{
     }),
   ]);
 
-  if (taggedExpenses.length === 0) notFound();
+  if (taggedExpenses.length === 0) redirect("/occasions");
 
   const total = taggedExpenses.reduce(
     (sum, e) => sum.plus(toHome(new Decimal(e.amount.toString()), e.currency, homeCurrency, rates)),
