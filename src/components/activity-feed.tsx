@@ -2,7 +2,8 @@ import Link from "next/link";
 import { format } from "date-fns";
 import type { ActivityItem } from "@/lib/activity";
 import { formatMoney } from "@/lib/money";
-import { CATEGORY_ICONS } from "@/lib/categories";
+import { CATEGORY_ICONS, CATEGORY_COLORS } from "@/lib/categories";
+import { cn } from "@/lib/utils";
 import { HandCoins } from "lucide-react";
 import { ActivityRowMenu } from "@/components/activity-row-menu";
 
@@ -56,8 +57,8 @@ function ExpenseRow({
         href={`/expenses/${expense.id}`}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-md transition-colors hover:bg-muted/50"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent">
-          <Icon className="size-4 text-accent-foreground" />
+        <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", CATEGORY_COLORS[expense.category])}>
+          <Icon className="size-4" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{expense.description}</div>

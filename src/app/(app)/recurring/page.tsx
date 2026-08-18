@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
-import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/categories";
+import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
+import { cn } from "@/lib/utils";
 import { Repeat } from "lucide-react";
 import { RecurringExpenseDialog, type RecurringTemplateInitial } from "./recurring-expense-dialog";
 import { RecurringRowActions } from "./recurring-row-actions";
@@ -114,8 +115,8 @@ export default async function RecurringPage() {
             <Card key={t.id}>
               <CardContent className="flex items-center justify-between py-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent">
-                    <Icon className="size-4 text-accent-foreground" />
+                  <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", CATEGORY_COLORS[t.category])}>
+                    <Icon className="size-4" />
                   </div>
                   <div>
                     <div className="font-medium">{t.description}</div>

@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { User, Settings, LogOut } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { useTheme } from "next-themes";
+import { User, Settings, LogOut, Sun, Moon, Monitor } from "lucide-react";
 import { PersonAvatar } from "@/components/person-avatar";
 import {
   DropdownMenu,
@@ -12,6 +14,21 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOutAction } from "./actions";
+
+const THEME_CYCLE = ["light", "dark", "system"] as const;
+type ThemeOption = (typeof THEME_CYCLE)[number];
+const THEME_ICONS: Record<ThemeOption, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
+const THEME_LABELS: Record<ThemeOption, string> = { light: "Light", dark: "Dark", system: "System" };
+
+// True only once the client has hydrated -- next-themes doesn't know the real
+// theme until then, so we render a stable default (system) until this flips.
+function useMounted(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
 
 export function UserMenu({
   id,
@@ -24,6 +41,17 @@ export function UserMenu({
   email: string;
   isAdmin: boolean;
 }) {
+  const { theme, setTheme } = useTheme();
+  const mounted = useMounted();
+
+  const current: ThemeOption = mounted && THEME_CYCLE.includes(theme as ThemeOption) ? (theme as ThemeOption) : "system";
+  const ThemeIcon = THEME_ICONS[current];
+
+  function cycleTheme() {
+    const idx = THEME_CYCLE.indexOf(current);
+    setTheme(THEME_CYCLE[(idx + 1) % THEME_CYCLE.length]);
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -45,6 +73,10 @@ export function UserMenu({
             Settings
           </DropdownMenuLinkItem>
         )}
+        <DropdownMenuItem closeOnClick={false} onClick={cycleTheme}>
+          <ThemeIcon className="size-4" />
+          Theme: {THEME_LABELS[current]}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => signOutAction()}>
           <LogOut className="size-4" />

@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { PersonAvatar } from "@/components/person-avatar";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { CATEGORIES, CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/categories";
+import { CATEGORIES, CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { guessCategory } from "@/lib/auto-category";
 import { ChevronDown } from "lucide-react";
 import type { Category } from "@prisma/client";
@@ -263,7 +263,7 @@ export function QuickAddForm({
                   className={cn(
                     "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                     category === c
-                      ? "border-primary bg-primary text-primary-foreground"
+                      ? cn("border-transparent", CATEGORY_COLORS[c])
                       : "text-muted-foreground hover:bg-muted",
                   )}
                 >

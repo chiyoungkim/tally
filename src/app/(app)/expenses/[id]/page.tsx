@@ -4,10 +4,11 @@ import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { formatMoney } from "@/lib/money";
-import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/categories";
+import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { deleteExpenseAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { cn } from "@/lib/utils";
 import { Pencil, Trash2 } from "lucide-react";
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -39,8 +40,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
     <div className="mx-auto max-w-2xl">
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-full bg-accent">
-            <Icon className="size-5 text-accent-foreground" />
+          <div className={cn("flex size-10 items-center justify-center rounded-full", CATEGORY_COLORS[expense.category])}>
+            <Icon className="size-5" />
           </div>
           <div>
             <h1 className="text-xl font-semibold">{expense.description}</h1>
