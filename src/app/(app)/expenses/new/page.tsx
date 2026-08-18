@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
 import { listOccasionNames } from "@/lib/occasions";
-import { ExpenseForm } from "./expense-form";
+import { NewExpenseClient } from "./new-expense-client";
 
 export default async function NewExpensePage({
   searchParams,
@@ -30,12 +30,13 @@ export default async function NewExpensePage({
     <div className="mx-auto max-w-2xl">
       <h1 className="text-2xl font-semibold">Add expense</h1>
       <div className="mt-6">
-        <ExpenseForm
+        <NewExpenseClient
           people={pickablePeople.map((p) => ({ id: p.id, name: p.name }))}
           groups={groups.map(mapGroupForForm)}
           currentUserId={user.id}
           homeCurrency={homeCurrency}
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
+          scanConfigured={Boolean(process.env.ANTHROPIC_API_KEY)}
           initialGroupId={initialGroupId}
           initialPersonId={initialPersonId}
           occasionSuggestions={occasionSuggestions}

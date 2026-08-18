@@ -34,7 +34,7 @@ type SplitType = "EQUAL" | "EXACT" | "PERCENTAGE" | "SHARES" | "ITEMIZED";
 type ItemInput = { description: string; amount: string; assignedPersonIds: string[] };
 
 export type ExpenseFormInitial = {
-  expenseId: string;
+  expenseId?: string;
   description: string;
   amount: string;
   currency: string;
@@ -84,7 +84,7 @@ export function ExpenseForm({
   const [currency, setCurrency] = useState(initialExpense?.currency ?? homeCurrency);
   const [date, setDate] = useState(initialExpense?.date ?? (() => new Date().toISOString().slice(0, 10))());
   const [category, setCategory] = useState<Category>(initialExpense?.category ?? "OTHER");
-  const [categoryTouched, setCategoryTouched] = useState(Boolean(initialExpense));
+  const [categoryTouched, setCategoryTouched] = useState(Boolean(initialExpense?.expenseId));
   const [groupId, setGroupId] = useState<string | null>(initialExpense?.groupId ?? initialGroupId ?? null);
   const [notes, setNotes] = useState(initialExpense?.notes ?? "");
   const [occasion, setOccasion] = useState(initialExpense?.occasion ?? "");
@@ -541,7 +541,7 @@ export function ExpenseForm({
           <Link href="/occasions" className="underline">
             Occasions
           </Link>
-          , regardless of which group it's split in.
+          , regardless of which group it&apos;s split in.
         </p>
       </div>
 
@@ -554,7 +554,7 @@ export function ExpenseForm({
 
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>
-          {pending ? "Saving..." : initialExpense ? "Save changes" : "Save expense"}
+          {pending ? "Saving..." : initialExpense?.expenseId ? "Save changes" : "Save expense"}
         </Button>
         <Button type="button" variant="outline" onClick={() => router.back()}>
           Cancel
