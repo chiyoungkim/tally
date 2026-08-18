@@ -170,6 +170,7 @@ export function ExpenseForm({
   }
 
   function buildPayload() {
+    const effectivePayers = payers.length === 1 ? [{ ...payers[0], amount }] : payers;
     return {
       expenseId: initialExpense?.expenseId,
       description,
@@ -179,7 +180,7 @@ export function ExpenseForm({
       category,
       groupId,
       participantIds,
-      payers,
+      payers: effectivePayers,
       splitType,
       exactAmounts,
       percentages,
@@ -316,17 +317,21 @@ export function ExpenseForm({
                   ))}
                 </SelectContent>
               </Select>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                placeholder="0.00"
-                className="w-28"
-                value={payer.amount}
-                onChange={(e) =>
-                  setPayers((prev) => prev.map((p, idx) => (idx === i ? { ...p, amount: e.target.value } : p)))
-                }
-              />
+              {payers.length > 1 ? (
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  placeholder="0.00"
+                  className="w-28"
+                  value={payer.amount}
+                  onChange={(e) =>
+                    setPayers((prev) => prev.map((p, idx) => (idx === i ? { ...p, amount: e.target.value } : p)))
+                  }
+                />
+              ) : (
+                <span className="w-28 text-right text-sm text-muted-foreground">full amount</span>
+              )}
               {payers.length > 1 && (
                 <Button
                   type="button"
