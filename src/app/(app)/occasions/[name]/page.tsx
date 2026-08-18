@@ -22,7 +22,11 @@ export default async function OccasionDetailPage({ params }: { params: Promise<{
     getHomeCurrency(),
     getExchangeRates(),
     prisma.expense.findMany({
-      where: { occasion: { not: name }, deletedAt: null, status: "POSTED" },
+      where: {
+        deletedAt: null,
+        status: "POSTED",
+        OR: [{ occasion: null }, { occasion: { not: name } }],
+      },
       include: { group: true },
       orderBy: { date: "desc" },
       take: 100,
