@@ -4,8 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { EmptyState } from "@/components/empty-state";
 import { formatMoney } from "@/lib/money";
-import { Search } from "lucide-react";
+import { Search, UsersRound, Archive } from "lucide-react";
 import { UnarchiveButton } from "./unarchive-button";
 
 type GroupRow = {
@@ -43,10 +44,15 @@ export function GroupsList({
       )}
 
       <div className="flex flex-col gap-2">
-        {groups.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            {isArchivedView ? "No archived groups." : "No groups yet. Create one to split expenses together."}
-          </p>
+        {groups.length === 0 && isArchivedView && (
+          <EmptyState icon={Archive} title="No archived groups" />
+        )}
+        {groups.length === 0 && !isArchivedView && (
+          <EmptyState
+            icon={UsersRound}
+            title="No groups yet"
+            description="Create one to split expenses together."
+          />
         )}
         {groups.length > 0 && filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">No groups match &ldquo;{query}&rdquo;.</p>

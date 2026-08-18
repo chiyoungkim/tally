@@ -7,6 +7,8 @@ import { formatMoney } from "@/lib/money";
 import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/categories";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/empty-state";
+import { Repeat } from "lucide-react";
 import { RecurringExpenseDialog, type RecurringTemplateInitial } from "./recurring-expense-dialog";
 import { RecurringRowActions } from "./recurring-row-actions";
 import { RunJobNowButton } from "./run-job-now-button";
@@ -83,9 +85,11 @@ export default async function RecurringPage() {
 
       <div className="mt-6 flex flex-col gap-2">
         {templates.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No recurring expenses yet. Set up rent or subscriptions to auto-create on schedule.
-          </p>
+          <EmptyState
+            icon={Repeat}
+            title="No recurring expenses yet"
+            description="Set up rent or subscriptions to auto-create on schedule."
+          />
         )}
         {templates.map((t) => {
           const Icon = CATEGORY_ICONS[t.category];

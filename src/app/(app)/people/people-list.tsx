@@ -6,8 +6,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { EmptyState } from "@/components/empty-state";
 import { formatMoney } from "@/lib/money";
-import { Search } from "lucide-react";
+import { Search, Users } from "lucide-react";
 import { PersonSettingsMenu } from "./person-settings-menu";
 
 type PersonRow = {
@@ -50,7 +51,11 @@ export function PeopleList({
 
       <div className="flex flex-col gap-2">
         {people.length === 0 && (
-          <p className="text-sm text-muted-foreground">No one else yet. Add a person to start tracking balances.</p>
+          <EmptyState
+            icon={Users}
+            title="No one else yet"
+            description="Add a person to start tracking balances."
+          />
         )}
         {people.length > 0 && filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">No one matches &ldquo;{query}&rdquo;.</p>

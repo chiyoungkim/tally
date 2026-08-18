@@ -4,6 +4,8 @@ import { getOccasionSummaries } from "@/lib/occasions";
 import { getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
 import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/empty-state";
+import { Tag } from "lucide-react";
 
 export default async function OccasionsPage() {
   const [summaries, homeCurrency] = await Promise.all([getOccasionSummaries(), getHomeCurrency()]);
@@ -17,10 +19,13 @@ export default async function OccasionsPage() {
 
       <div className="mt-6 flex flex-col gap-2">
         {summaries.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No occasions yet. Tag an expense with one from the &ldquo;Occasion&rdquo; field on the full expense
-            form, or bundle existing expenses together from an occasion&apos;s page.
-          </p>
+          <EmptyState
+            icon={Tag}
+            title="No occasions yet"
+            description={
+              'Tag an expense with one from the "Occasion" field on the full expense form, or bundle existing expenses together from an occasion\'s page.'
+            }
+          />
         )}
         {summaries.map((o) => (
           <Link key={o.name} href={`/occasions/${encodeURIComponent(o.name)}`}>
