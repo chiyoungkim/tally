@@ -12,6 +12,7 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { CATEGORIES, CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/categories";
+import { guessCategory } from "@/lib/auto-category";
 import { ChevronDown } from "lucide-react";
 import type { Category } from "@prisma/client";
 
@@ -46,6 +47,7 @@ export function QuickAddForm({
   const router = useRouter();
   const [target, setTarget] = useState<Target | null>(initialTarget);
   const [category, setCategory] = useState<Category>("OTHER");
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
@@ -232,7 +234,17 @@ export function QuickAddForm({
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="description">Description</Label>
-          <Input id="description" name="description" placeholder="Dinner, gas, groceries..." required />
+          <Input
+            id="description"
+            name="description"
+            placeholder="Dinner, gas, groceries..."
+            required
+            onChange={(e) => {
+              if (categoryTouched) return;
+              const guess = guessCategory(e.target.value);
+              if (guess) setCategory(guess);
+            }}
+          />
         </div>
 
         <div className="flex flex-col gap-2">
@@ -244,7 +256,10 @@ export function QuickAddForm({
                 <button
                   key={c}
                   type="button"
-                  onClick={() => setCategory(c)}
+                  onClick={() => {
+                    setCategory(c);
+                    setCategoryTouched(true);
+                  }}
                   className={cn(
                     "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                     category === c

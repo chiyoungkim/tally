@@ -40,6 +40,7 @@ const payloadSchema = z.object({
   tipAmount: decimalString.optional(),
   receiptUrl: z.string().optional(),
   notes: z.string().max(2000).optional(),
+  occasion: z.string().trim().max(100).optional(),
 });
 
 type Payload = z.infer<typeof payloadSchema>;
@@ -139,6 +140,7 @@ export async function saveExpenseAction(
     receiptUrl: payload.receiptUrl || null,
     taxAmount: payload.taxAmount ? payload.taxAmount : null,
     tipAmount: payload.tipAmount ? payload.tipAmount : null,
+    occasion: payload.occasion || null,
   };
 
   const isEdit = Boolean(payload.expenseId);
@@ -209,11 +211,43 @@ export async function saveExpenseAction(
   revalidatePath("/");
   revalidatePath("/people");
   revalidatePath("/groups");
+  revalidatePath("/occasions");
   revalidatePath(`/expenses/${expenseId}`);
   if (payload.groupId) revalidatePath(`/groups/${payload.groupId}`);
   for (const id of payload.participantIds) revalidatePath(`/people/${id}`);
 
   redirect(payload.groupId ? `/groups/${payload.groupId}` : `/expenses/${expenseId}`);
+}
+
+/** Tags a batch of already-existing expenses with an occasion, e.g. bundling several receipts under "Cabin Trip 2026". */
+export async function bulkSetOccasionAction(expenseIds: string[], occasion: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const trimmed = occasion.trim();
+  if (!trimmed) return { error: "Enter an occasion name" };
+  if (expenseIds.length === 0) return { error: "Pick at least one expense" };
+
+  await Promise.all(
+    expenseIds.map(async (id) => {
+      await prisma.expense.update({ where: { id }, data: { occasion: trimmed } });
+      await recordAudit("EXPENSE", id, "UPDATE", user.id, { occasion: trimmed });
+    }),
+  );
+
+  revalidatePath("/occasions");
+  revalidatePath(`/occasions/${encodeURIComponent(trimmed)}`);
+  return {};
+}
+
+export async function removeFromOccasionAction(expenseId: string): Promise<void> {
+  const user = await requireUser();
+  const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
+  if (!expense) return;
+
+  await prisma.expense.update({ where: { id: expenseId }, data: { occasion: null } });
+  await recordAudit("EXPENSE", expenseId, "UPDATE", user.id, { occasion: null });
+
+  revalidatePath("/occasions");
+  if (expense.occasion) revalidatePath(`/occasions/${encodeURIComponent(expense.occasion)}`);
 }
 
 export async function deleteExpenseAction(expenseId: string, returnTo?: string): Promise<void> {

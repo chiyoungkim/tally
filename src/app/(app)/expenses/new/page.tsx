@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
+import { listOccasionNames } from "@/lib/occasions";
 import { ExpenseForm } from "./expense-form";
 
 export default async function NewExpensePage({
@@ -12,7 +13,7 @@ export default async function NewExpensePage({
   const user = await requireUser();
   const { group: initialGroupId, person: initialPersonId } = await searchParams;
 
-  const [people, groups, homeCurrency] = await Promise.all([
+  const [people, groups, homeCurrency, occasionSuggestions] = await Promise.all([
     prisma.person.findMany({ where: { id: { not: user.id } }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
       where: { members: { some: { personId: user.id } }, archivedAt: null },
@@ -20,6 +21,7 @@ export default async function NewExpensePage({
       orderBy: { createdAt: "desc" },
     }),
     getHomeCurrency(),
+    listOccasionNames(),
   ]);
 
   const pickablePeople = people.filter((p) => !p.archivedAt || p.id === initialPersonId);
@@ -36,6 +38,7 @@ export default async function NewExpensePage({
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
           initialGroupId={initialGroupId}
           initialPersonId={initialPersonId}
+          occasionSuggestions={occasionSuggestions}
         />
       </div>
     </div>

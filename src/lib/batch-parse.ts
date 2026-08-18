@@ -1,4 +1,5 @@
 import { CATEGORIES, CATEGORY_LABELS } from "./categories";
+import { guessCategory } from "./auto-category";
 import type { Category } from "@prisma/client";
 
 export type ParsedRow = {
@@ -29,10 +30,11 @@ function parseAmount(text: string): string {
   return isNaN(value) ? "" : value.toFixed(2);
 }
 
-function parseCategory(text: string): Category {
+function parseCategory(text: string, description: string): Category {
   const needle = text.trim().toLowerCase();
-  const match = CATEGORIES.find((c) => CATEGORY_LABELS[c].toLowerCase() === needle || c.toLowerCase() === needle);
-  return match ?? "OTHER";
+  const explicit = CATEGORIES.find((c) => CATEGORY_LABELS[c].toLowerCase() === needle || c.toLowerCase() === needle);
+  if (explicit) return explicit;
+  return guessCategory(description) ?? "OTHER";
 }
 
 /**
@@ -62,7 +64,7 @@ export function parseBatchText(text: string): ParsedRow[] {
       description: description || "Expense",
       amount: parseAmount(amountText),
       withText: withText || "",
-      category: parseCategory(categoryText ?? ""),
+      category: parseCategory(categoryText ?? "", description),
     });
   }
 

@@ -1,18 +1,7 @@
 import { startOfMonth } from "date-fns";
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
-import { getHomeCurrency } from "./balances";
-
-async function getExchangeRates(): Promise<Map<string, Decimal>> {
-  const rates = await prisma.exchangeRate.findMany();
-  return new Map(rates.map((r) => [r.currency, new Decimal(r.rateToHome.toString())]));
-}
-
-function toHome(amount: Decimal, currency: string, homeCurrency: string, rates: Map<string, Decimal>): Decimal {
-  if (currency === homeCurrency) return amount;
-  const rate = rates.get(currency);
-  return rate ? amount.times(rate) : amount;
-}
+import { getHomeCurrency, getExchangeRates, toHome } from "./currency";
 
 /** Total amount spent across a group's expenses (not per-person share), in home currency. */
 export async function getGroupTotalSpent(groupId: string): Promise<Decimal> {

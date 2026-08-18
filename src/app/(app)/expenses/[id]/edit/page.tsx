@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
+import { listOccasionNames } from "@/lib/occasions";
 import { ExpenseForm, type ExpenseFormInitial } from "../../new/expense-form";
 
 export default async function EditExpensePage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +20,7 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
   });
   if (!expense || expense.deletedAt) notFound();
 
-  const [people, groups, homeCurrency] = await Promise.all([
+  const [people, groups, homeCurrency, occasionSuggestions] = await Promise.all([
     prisma.person.findMany({ where: { id: { not: user.id } }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
       where: { members: { some: { personId: user.id } }, archivedAt: null },
@@ -27,6 +28,7 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
       orderBy: { createdAt: "desc" },
     }),
     getHomeCurrency(),
+    listOccasionNames(),
   ]);
 
   const initialExpense: ExpenseFormInitial = {
@@ -61,6 +63,7 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
     tipAmount: expense.tipAmount?.toString() ?? "",
     notes: expense.notes ?? "",
     receiptUrl: expense.receiptUrl ?? undefined,
+    occasion: expense.occasion ?? "",
   };
 
   return (
@@ -74,6 +77,7 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
           homeCurrency={homeCurrency}
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
           initialExpense={initialExpense}
+          occasionSuggestions={occasionSuggestions}
         />
       </div>
     </div>

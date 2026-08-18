@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/money";
 import { Card, CardContent } from "@/components/ui/card";
 import { PersonAvatar } from "@/components/person-avatar";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Plus, Download } from "lucide-react";
 
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -26,7 +26,13 @@ export default async function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <div className="rounded-lg border p-6 text-center">
+      <div className="flex justify-end">
+        <Link href="/export" className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+          <Download className="size-3.5" />
+          Export CSV
+        </Link>
+      </div>
+      <div className="mt-2 rounded-lg border p-6 text-center">
         <p className="text-sm text-muted-foreground">
           {total.eq(0) ? "You're all settled up" : total.gt(0) ? "You are owed" : "You owe"}
         </p>

@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { Users, UsersRound, Plus, Home, Repeat } from "lucide-react";
+import { Users, UsersRound, Plus, Home, Repeat, Tag } from "lucide-react";
 
 const links = [
   { href: "/", label: "Dashboard", icon: Home },
   { href: "/people", label: "People", icon: Users },
   { href: "/groups", label: "Groups", icon: UsersRound },
+  { href: "/occasions", label: "Occasions", icon: Tag },
   { href: "/recurring", label: "Recurring", icon: Repeat },
 ];
 

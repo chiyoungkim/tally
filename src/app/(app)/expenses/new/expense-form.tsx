@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { saveExpenseAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { CATEGORIES, CATEGORY_LABELS } from "@/lib/categories";
+import { guessCategory } from "@/lib/auto-category";
 import { Trash2, Plus } from "lucide-react";
 import type { Category } from "@prisma/client";
 
@@ -50,6 +52,7 @@ export type ExpenseFormInitial = {
   tipAmount: string;
   notes: string;
   receiptUrl?: string;
+  occasion?: string;
 };
 
 export function ExpenseForm({
@@ -61,6 +64,7 @@ export function ExpenseForm({
   initialGroupId,
   initialPersonId,
   initialExpense,
+  occasionSuggestions = [],
 }: {
   people: Person[];
   groups: Group[];
@@ -70,6 +74,7 @@ export function ExpenseForm({
   initialGroupId?: string;
   initialPersonId?: string;
   initialExpense?: ExpenseFormInitial;
+  occasionSuggestions?: string[];
 }) {
   const router = useRouter();
   const [error, formAction, pending] = useActionState(saveExpenseAction, undefined);
@@ -79,8 +84,10 @@ export function ExpenseForm({
   const [currency, setCurrency] = useState(initialExpense?.currency ?? homeCurrency);
   const [date, setDate] = useState(initialExpense?.date ?? (() => new Date().toISOString().slice(0, 10))());
   const [category, setCategory] = useState<Category>(initialExpense?.category ?? "OTHER");
+  const [categoryTouched, setCategoryTouched] = useState(Boolean(initialExpense));
   const [groupId, setGroupId] = useState<string | null>(initialExpense?.groupId ?? initialGroupId ?? null);
   const [notes, setNotes] = useState(initialExpense?.notes ?? "");
+  const [occasion, setOccasion] = useState(initialExpense?.occasion ?? "");
   const [uploading, setUploading] = useState(false);
   const [receiptUrl, setReceiptUrl] = useState<string | undefined>(initialExpense?.receiptUrl);
 
@@ -182,6 +189,7 @@ export function ExpenseForm({
       tipAmount: splitType === "ITEMIZED" ? tipAmount : undefined,
       receiptUrl,
       notes,
+      occasion,
     };
   }
 
@@ -203,7 +211,18 @@ export function ExpenseForm({
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2 flex flex-col gap-2">
           <Label htmlFor="description">Description</Label>
-          <Input id="description" value={description} onChange={(e) => setDescription(e.target.value)} required />
+          <Input
+            id="description"
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (!categoryTouched) {
+                const guess = guessCategory(e.target.value);
+                if (guess) setCategory(guess);
+              }
+            }}
+            required
+          />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="amount">Amount</Label>
@@ -233,7 +252,15 @@ export function ExpenseForm({
         </div>
         <div className="flex flex-col gap-2">
           <Label>Category</Label>
-          <Select value={category} onValueChange={(v) => v && setCategory(v as Category)}>
+          <Select
+            value={category}
+            onValueChange={(v) => {
+              if (v) {
+                setCategory(v as Category);
+                setCategoryTouched(true);
+              }
+            }}
+          >
             <SelectTrigger className="w-full">
               <SelectValue>{(v: Category) => CATEGORY_LABELS[v] ?? v}</SelectValue>
             </SelectTrigger>
@@ -488,6 +515,29 @@ export function ExpenseForm({
             Configure BLOB_READ_WRITE_TOKEN to enable receipt uploads.
           </p>
         )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="occasion">Occasion</Label>
+        <Input
+          id="occasion"
+          list="occasion-suggestions"
+          value={occasion}
+          onChange={(e) => setOccasion(e.target.value)}
+          placeholder="Cabin Trip 2026 (optional)"
+        />
+        <datalist id="occasion-suggestions">
+          {occasionSuggestions.map((o) => (
+            <option key={o} value={o} />
+          ))}
+        </datalist>
+        <p className="text-xs text-muted-foreground">
+          Tag this expense so it shows up together with others under{" "}
+          <Link href="/occasions" className="underline">
+            Occasions
+          </Link>
+          , regardless of which group it's split in.
+        </p>
       </div>
 
       <div className="flex flex-col gap-2">

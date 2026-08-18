@@ -201,6 +201,7 @@ model Expense {
   tipAmount   Decimal?
   receiptUrl  String?
   notes       String?
+  occasion    String? // free-text tag for bundling expenses across groups/people (e.g. "Cabin Trip 2026")
 
   groupId String?
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
@@ -221,6 +222,7 @@ model Expense {
 
   @@index([groupId])
   @@index([date])
+  @@index([occasion])
   @@map("expenses")
 }
 
