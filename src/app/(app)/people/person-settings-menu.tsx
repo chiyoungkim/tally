@@ -21,6 +21,7 @@ type Person = {
   isGhost: boolean;
   hasPassword: boolean;
   archivedAt: string | null;
+  role: "ADMIN" | "MEMBER";
 };
 
 export function PersonSettingsMenu({

@@ -17,6 +17,7 @@ type PersonRow = {
   isGhost: boolean;
   hasPassword: boolean;
   archivedAt: string | null;
+  role: "ADMIN" | "MEMBER";
   netAmount: number; // positive = they owe you, negative = you owe them, 0 = settled
 };
 
@@ -66,6 +67,7 @@ export function PeopleList({
                   <div>
                     <div className="font-medium">{person.name}</div>
                     <div className="mt-0.5 flex gap-1">
+                      {person.role === "ADMIN" && <Badge variant="secondary">Admin</Badge>}
                       {person.isGhost && <Badge variant="secondary">Ghost</Badge>}
                       {person.archivedAt && <Badge variant="secondary">Archived</Badge>}
                     </div>

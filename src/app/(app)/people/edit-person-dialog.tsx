@@ -20,6 +20,7 @@ type Person = {
   email: string | null;
   isGhost: boolean;
   hasPassword: boolean;
+  role: "ADMIN" | "MEMBER";
 };
 
 export function EditPersonDialog({
@@ -32,6 +33,7 @@ export function EditPersonDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [isGhost, setIsGhost] = useState(person.isGhost);
+  const [isAdmin, setIsAdmin] = useState(person.role === "ADMIN");
   const [error, formAction, pending] = useActionState(async (_: string | undefined, fd: FormData) => {
     const result = await updatePersonAction(_, fd);
     if (!result) onOpenChange(false);
@@ -46,6 +48,7 @@ export function EditPersonDialog({
         </DialogHeader>
         <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="personId" value={person.id} />
+          <input type="hidden" name="role" value={isGhost ? "MEMBER" : isAdmin ? "ADMIN" : "MEMBER"} />
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="edit-name">Name</Label>
@@ -57,7 +60,14 @@ export function EditPersonDialog({
               <Label htmlFor="edit-isGhost">Ghost (no login)</Label>
               <p className="text-xs text-muted-foreground">Track their balance without giving them an account</p>
             </div>
-            <Switch id="edit-isGhost" name="isGhost" checked={isGhost} onCheckedChange={setIsGhost} />
+            <Switch
+              id="edit-isGhost"
+              checked={isGhost}
+              onCheckedChange={(checked) => {
+                setIsGhost(checked);
+                if (checked) setIsAdmin(false);
+              }}
+            />
           </div>
 
           {!isGhost && (
@@ -71,6 +81,15 @@ export function EditPersonDialog({
                   {person.hasPassword ? "New password (leave blank to keep current)" : "Password"}
                 </Label>
                 <Input id="edit-password" name="password" type="password" required={!person.hasPassword} />
+              </div>
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div>
+                  <Label htmlFor="edit-isAdmin">Admin</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Can manage the roster (add/edit/delete people) and app settings
+                  </p>
+                </div>
+                <Switch id="edit-isAdmin" checked={isAdmin} onCheckedChange={setIsAdmin} />
               </div>
             </>
           )}

@@ -22,6 +22,7 @@ export default async function PeoplePage() {
     isGhost: person.isGhost,
     hasPassword: Boolean(person.passwordHash),
     archivedAt: person.archivedAt?.toISOString() ?? null,
+    role: person.role,
     netAmount: balanceByPersonId.get(person.id)?.toNumber() ?? 0,
   }));
 

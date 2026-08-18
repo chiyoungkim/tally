@@ -66,6 +66,7 @@ const updatePersonSchema = z.object({
   personId: z.string().min(1),
   name: z.string().trim().min(1, "Name is required").max(100),
   isGhost: z.boolean(),
+  role: z.enum(["ADMIN", "MEMBER"]),
   email: z.email().optional().or(z.literal("")),
   password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
 });
@@ -81,6 +82,7 @@ export async function updatePersonAction(
     personId: formData.get("personId"),
     name: formData.get("name"),
     isGhost,
+    role: formData.get("role"),
     email: formData.get("email") ?? "",
     password: formData.get("password") ?? "",
   });
@@ -89,17 +91,23 @@ export async function updatePersonAction(
     return parsed.error.issues[0]?.message ?? "Invalid input";
   }
 
-  const { personId, name, email, password } = parsed.data;
+  const { personId, name, email, password, role } = parsed.data;
 
   const existing = await prisma.person.findUnique({ where: { id: personId } });
   if (!existing) return "Person not found";
 
   if (!isGhost && !email) return "Email is required for people who will log in";
   if (!isGhost && !existing.passwordHash && !password) return "Password is required for people who will log in";
+  if (isGhost && role === "ADMIN") return "A ghost can't be an admin -- they can't log in";
 
   if (!isGhost && email && email !== existing.email) {
     const emailTaken = await prisma.person.findUnique({ where: { email } });
     if (emailTaken && emailTaken.id !== personId) return "That email is already in use.";
+  }
+
+  if (existing.role === "ADMIN" && role === "MEMBER") {
+    const otherAdmins = await prisma.person.count({ where: { role: "ADMIN", id: { not: personId } } });
+    if (otherAdmins === 0) return "There has to be at least one admin.";
   }
 
   await prisma.person.update({
@@ -107,12 +115,13 @@ export async function updatePersonAction(
     data: {
       name,
       isGhost,
+      role,
       email: isGhost ? null : email || null,
       passwordHash: isGhost ? null : password ? await bcrypt.hash(password, 12) : existing.passwordHash,
     },
   });
 
-  await recordAudit("PERSON", personId, "UPDATE", admin.id, { name, isGhost });
+  await recordAudit("PERSON", personId, "UPDATE", admin.id, { name, isGhost, role });
   revalidatePath("/people");
   revalidatePath(`/people/${personId}`);
 }

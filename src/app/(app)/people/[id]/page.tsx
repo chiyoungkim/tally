@@ -36,6 +36,7 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
           <div>
             <h1 className="text-2xl font-semibold">{person.name}</h1>
             <div className="mt-0.5 flex gap-1">
+              {person.role === "ADMIN" && <Badge variant="secondary">Admin</Badge>}
               {person.isGhost && <Badge variant="secondary">Ghost</Badge>}
               {person.archivedAt && <Badge variant="secondary">Archived</Badge>}
             </div>
@@ -50,6 +51,7 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
               isGhost: person.isGhost,
               hasPassword: Boolean(person.passwordHash),
               archivedAt: person.archivedAt?.toISOString() ?? null,
+              role: person.role,
             }}
             navigateOnDelete="/people"
           />
