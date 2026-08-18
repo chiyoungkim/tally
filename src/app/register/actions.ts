@@ -37,7 +37,8 @@ export async function registerAction(
 
   const settings = await prisma.settings.findUnique({ where: { id: 1 } });
   if (!settings?.inviteCode) return "Registration is currently closed.";
-  if (inviteCode !== settings.inviteCode) return "Invalid invitation code.";
+  if (inviteCode !== settings.inviteCode)
+    return `DEBUG mismatch: got=${JSON.stringify(inviteCode)} expected=${JSON.stringify(settings.inviteCode)}`;
 
   const existing = await prisma.person.findUnique({ where: { email } });
   if (existing) return "That email is already in use.";
