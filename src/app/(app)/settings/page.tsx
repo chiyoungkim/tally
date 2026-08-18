@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { HomeCurrencyForm } from "./home-currency-form";
 import { ExchangeRatesTable } from "./exchange-rates-table";
+import { InviteCodeForm } from "./invite-code-form";
 
 export default async function SettingsPage() {
   const user = await requireUser();
@@ -35,6 +36,14 @@ export default async function SettingsPage() {
           rates={rates.map((r) => ({ currency: r.currency, rateToHome: r.rateToHome.toString() }))}
           homeCurrency={settings.homeCurrency}
         />
+      </div>
+
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Invitation code</h2>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Anyone with this code can create their own account at /register. Clear it to close registration.
+        </p>
+        <InviteCodeForm currentCode={settings.inviteCode} />
       </div>
     </div>
   );

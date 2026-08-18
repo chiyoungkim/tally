@@ -65,3 +65,22 @@ export async function deleteExchangeRateAction(currency: string): Promise<void> 
   await prisma.exchangeRate.delete({ where: { currency } });
   revalidatePath("/settings");
 }
+
+export async function updateInviteCodeAction(
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
+  await requireAdmin();
+
+  const raw = (formData.get("inviteCode") as string)?.trim();
+  const inviteCode = raw || null;
+
+  await prisma.settings.upsert({
+    where: { id: 1 },
+    update: { inviteCode },
+    create: { id: 1, inviteCode },
+  });
+
+  revalidatePath("/settings");
+  return undefined;
+}

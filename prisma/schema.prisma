@@ -71,8 +71,9 @@ enum AuditEntityType {
 }
 
 model Settings {
-  id           Int    @id @default(1)
-  homeCurrency String @default("USD")
+  id           Int     @id @default(1)
+  homeCurrency String  @default("USD")
+  inviteCode   String? // shared secret required to self-register; registration is closed while null
 }
 
 model Person {
