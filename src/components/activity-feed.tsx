@@ -56,8 +56,8 @@ function ExpenseRow({
         href={`/expenses/${expense.id}`}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-md transition-colors hover:bg-muted/50"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted">
-          <Icon className="size-4" />
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent">
+          <Icon className="size-4 text-accent-foreground" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{expense.description}</div>
@@ -99,8 +99,8 @@ function SettlementRow({
   return (
     <div className="flex items-center gap-1 py-3" data-search-text={searchText}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted">
-          <HandCoins className="size-4" />
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent">
+          <HandCoins className="size-4 text-accent-foreground" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">

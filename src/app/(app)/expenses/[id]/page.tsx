@@ -39,8 +39,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
     <div className="mx-auto max-w-2xl">
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-            <Icon className="size-5" />
+          <div className="flex size-10 items-center justify-center rounded-full bg-accent">
+            <Icon className="size-5 text-accent-foreground" />
           </div>
           <div>
             <h1 className="text-xl font-semibold">{expense.description}</h1>

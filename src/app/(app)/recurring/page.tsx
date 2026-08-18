@@ -114,8 +114,8 @@ export default async function RecurringPage() {
             <Card key={t.id}>
               <CardContent className="flex items-center justify-between py-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted">
-                    <Icon className="size-4" />
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent">
+                    <Icon className="size-4 text-accent-foreground" />
                   </div>
                   <div>
                     <div className="font-medium">{t.description}</div>
