@@ -89,8 +89,8 @@ model Person {
   archivedAt    DateTime? // hidden from active pickers but keeps all history intact
 
   createdById   String?
-  createdBy     Person?   @relation("PersonCreatedBy", fields: [createdById], references: [id])
-  createdPeople Person[]  @relation("PersonCreatedBy")
+  createdBy     Person?  @relation("PersonCreatedBy", fields: [createdById], references: [id])
+  createdPeople Person[] @relation("PersonCreatedBy")
 
   accounts              Account[]
   sessions              Session[]
@@ -152,6 +152,8 @@ model VerificationToken {
 model Group {
   id         String    @id @default(cuid())
   name       String
+  isDirect   Boolean   @default(false) // true = implicit 1:1 tab, hidden from the Groups UI
+  directKey  String?   @unique // sorted "personAId:personBId", set only when isDirect
   archivedAt DateTime?
   createdAt  DateTime  @default(now())
 
@@ -190,22 +192,24 @@ model ExchangeRate {
 }
 
 model Expense {
-  id          String        @id @default(cuid())
-  description String
-  amount      Decimal
-  currency    String        @default("USD")
-  date        DateTime
-  category    Category      @default(OTHER)
-  splitType   SplitType     @default(EQUAL)
-  status      ExpenseStatus @default(POSTED)
-  taxAmount   Decimal? // itemized: distributed proportionally
-  tipAmount   Decimal?
-  receiptUrl  String?
-  notes       String?
-  occasion    String? // free-text tag for bundling expenses across groups/people (e.g. "Cabin Trip 2026")
+  id        String        @id @default(cuid())
+  currency  String        @default("USD")
+  date      DateTime
+  category  Category      @default(OTHER)
+  splitType SplitType     @default(EQUAL)
+  status    ExpenseStatus @default(POSTED)
 
-  groupId String?
-  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  // Encrypted (AES-256-GCM, per-group key). description/amount required; the rest optional.
+  descriptionEnc String
+  amountEnc      String
+  taxAmountEnc   String?
+  tipAmountEnc   String?
+  receiptUrlEnc  String?
+  notesEnc       String?
+  occasionEnc    String?
+
+  groupId String
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
 
   recurringExpenseId String?
   recurringExpense   RecurringExpense? @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
@@ -223,16 +227,15 @@ model Expense {
 
   @@index([groupId])
   @@index([date])
-  @@index([occasion])
   @@map("expenses")
 }
 
 // who paid, and how much of the total (supports multiple payers)
 model ExpensePayment {
-  id        String  @id @default(cuid())
+  id        String @id @default(cuid())
   expenseId String
   personId  String
-  amount    Decimal
+  amountEnc String
 
   expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   person  Person  @relation(fields: [personId], references: [id])
@@ -246,11 +249,11 @@ model ExpensePayment {
 // amount regardless of splitType; shareValue preserves the original input
 // (percentage or share count) so the method stays editable in the UI
 model ExpenseSplit {
-  id         String   @id @default(cuid())
-  expenseId  String
-  personId   String
-  amount     Decimal
-  shareValue Decimal? // percentage (0-100) or share count, depending on splitType
+  id            String  @id @default(cuid())
+  expenseId     String
+  personId      String
+  amountEnc     String
+  shareValueEnc String? // percentage (0-100) or share count, depending on splitType
 
   expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   person  Person  @relation(fields: [personId], references: [id])
@@ -262,10 +265,10 @@ model ExpenseSplit {
 
 // itemized split: line items on a receipt
 model ExpenseItem {
-  id          String  @id @default(cuid())
-  expenseId   String
-  description String
-  amount      Decimal
+  id             String @id @default(cuid())
+  expenseId      String
+  descriptionEnc String
+  amountEnc      String
 
   expense     Expense                 @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   assignments ExpenseItemAssignment[]
@@ -287,23 +290,23 @@ model ExpenseItemAssignment {
 }
 
 model RecurringExpense {
-  id             String             @id @default(cuid())
-  description    String
-  amount         Decimal
-  currency       String             @default("USD")
-  category       Category           @default(OTHER)
-  splitType      SplitType          @default(EQUAL)
-  groupId        String?
-  group          Group?             @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  payerId        String
-  payer          Person             @relation("RecurringExpensePayer", fields: [payerId], references: [id])
-  splitTemplate  Json // [{ personId, value? }] interpreted per splitType
-  interval       RecurrenceInterval
-  dayOfPeriod    Int // day-of-month (1-31) or day-of-week (0-6)
-  nextOccurrence DateTime
-  leadDays       Int                @default(3) // create DRAFT expense this many days ahead
-  active         Boolean            @default(true)
-  createdAt      DateTime           @default(now())
+  id               String             @id @default(cuid())
+  currency         String             @default("USD")
+  category         Category           @default(OTHER)
+  splitType        SplitType          @default(EQUAL)
+  groupId          String
+  group            Group              @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  payerId          String
+  payer            Person             @relation("RecurringExpensePayer", fields: [payerId], references: [id])
+  descriptionEnc   String
+  amountEnc        String
+  splitTemplateEnc String // JSON.stringify(splitTemplate), encrypted -- [{ personId, value? }] interpreted per splitType
+  interval         RecurrenceInterval
+  dayOfPeriod      Int // day-of-month (1-31) or day-of-week (0-6)
+  nextOccurrence   DateTime
+  leadDays         Int                @default(3) // create DRAFT expense this many days ahead
+  active           Boolean            @default(true)
+  createdAt        DateTime           @default(now())
 
   expenses Expense[]
 
@@ -314,13 +317,13 @@ model Settlement {
   id           String           @id @default(cuid())
   fromPersonId String // who paid
   toPersonId   String // who received
-  amount       Decimal
   currency     String           @default("USD")
   method       SettlementMethod @default(OTHER)
   date         DateTime         @default(now())
-  note         String?
-  groupId      String?
-  group        Group?           @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  amountEnc    String
+  noteEnc      String?
+  groupId      String
+  group        Group            @relation(fields: [groupId], references: [id], onDelete: Restrict)
 
   createdById String
   createdBy   Person @relation("SettlementCreatedBy", fields: [createdById], references: [id])
@@ -340,7 +343,8 @@ model AuditLog {
   entityType  AuditEntityType
   entityId    String
   action      AuditAction
-  changes     Json // { field: { old, new } }
+  changes     Json? // { field: { old, new } } -- plaintext for PERSON entries (no group); null otherwise
+  changesEnc  String? // JSON.stringify(changes), encrypted with the entity's group key
   changedById String
   changedBy   Person          @relation(fields: [changedById], references: [id])
   createdAt   DateTime        @default(now())

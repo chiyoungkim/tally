@@ -5,6 +5,7 @@ import { getGroupSimplifiedDebts, getHomeCurrency } from "@/lib/balances";
 import { getGroupTotalSpent } from "@/lib/stats";
 import { getActivityForGroup } from "@/lib/activity";
 import { requireUser } from "@/lib/session";
+import { isGroupMember } from "@/lib/group-access";
 import { formatMoney } from "@/lib/money";
 import { ActivityFeed } from "@/components/activity-feed";
 import { SearchableActivityFeed } from "@/components/searchable-activity-feed";
@@ -23,6 +24,7 @@ export default async function GroupDetailPage({ params }: { params: Promise<{ id
     include: { members: { include: { person: true } } },
   });
   if (!group) notFound();
+  if (!(await isGroupMember(id, user.id))) notFound();
 
   const [debts, homeCurrency, activity, totalSpent, allPeople] = await Promise.all([
     getGroupSimplifiedDebts(id),

@@ -2,6 +2,7 @@ import { addWeeks, addMonths, addYears, subDays, isBefore, isEqual } from "date-
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
 import { equalSplit, sharesSplit, percentageSplit, sumDecimals } from "./split";
+import { decryptRecurring, encryptExpenseFields, encryptPaymentFields, encryptSplitFields } from "./encrypted-fields";
 import type { RecurrenceInterval } from "@prisma/client";
 
 export type SplitTemplate = {
@@ -79,26 +80,38 @@ export async function runRecurringExpenseJob(now: Date = new Date()) {
     });
     if (existing) continue;
 
-    const splitTemplate = template.splitTemplate as unknown as SplitTemplate;
-    const amount = new Decimal(template.amount.toString());
+    const decryptedTemplate = decryptRecurring(template);
+    const splitTemplate = decryptedTemplate.splitTemplate as unknown as SplitTemplate;
+    const amount = new Decimal(decryptedTemplate.amount);
     const splits = computeTemplateSplits(splitTemplate, amount);
     if (sumDecimals(splits.values()).eq(0)) continue;
 
+    const groupId = template.groupId;
+    const amountStr = amount.toString();
     await prisma.expense.create({
       data: {
-        description: template.description,
-        amount: amount.toString(),
         currency: template.currency,
         date: template.nextOccurrence,
         category: template.category,
         splitType: splitTemplate.splitType,
         status: "DRAFT",
-        groupId: template.groupId,
+        groupId,
         recurringExpenseId: template.id,
         createdById: template.payerId,
-        payments: { create: [{ personId: template.payerId, amount: amount.toString() }] },
+        ...encryptExpenseFields(groupId, { description: decryptedTemplate.description, amount: amountStr }),
+        payments: {
+          create: [
+            {
+              personId: template.payerId,
+              ...encryptPaymentFields(groupId, amountStr),
+            },
+          ],
+        },
         splits: {
-          create: Array.from(splits.entries()).map(([personId, amt]) => ({ personId, amount: amt.toString() })),
+          create: Array.from(splits.entries()).map(([personId, amt]) => ({
+            personId,
+            ...encryptSplitFields(groupId, amt.toString()),
+          })),
         },
       },
     });

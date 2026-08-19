@@ -2,6 +2,8 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { getViewerGroupIds } from "@/lib/group-access";
+import { decryptExpense, decryptRecurring } from "@/lib/encrypted-fields";
 import { getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
 import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
@@ -17,20 +19,27 @@ import type { SplitTemplate } from "@/lib/recurring";
 
 export default async function RecurringPage() {
   const user = await requireUser();
+  const viewerGroupIds = await getViewerGroupIds(user.id);
 
   const [templates, drafts, people, groups, homeCurrency] = await Promise.all([
     prisma.recurringExpense.findMany({
+      where: { groupId: { in: viewerGroupIds } },
       include: { payer: true, group: true },
       orderBy: { nextOccurrence: "asc" },
     }),
     prisma.expense.findMany({
-      where: { status: "DRAFT", recurringExpenseId: { not: null }, deletedAt: null },
+      where: {
+        status: "DRAFT",
+        recurringExpenseId: { not: null },
+        deletedAt: null,
+        groupId: { in: viewerGroupIds },
+      },
       include: { group: true },
       orderBy: { date: "asc" },
     }),
     prisma.person.findMany({ where: { id: { not: user.id }, archivedAt: null }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
-      where: { members: { some: { personId: user.id } }, archivedAt: null },
+      where: { members: { some: { personId: user.id } }, archivedAt: null, isDirect: false },
       include: { members: true },
       orderBy: { createdAt: "desc" },
     }),
@@ -39,6 +48,8 @@ export default async function RecurringPage() {
 
   const peopleProp = people.map((p) => ({ id: p.id, name: p.name }));
   const groupsProp = groups.map((g) => ({ id: g.id, name: g.name, memberIds: g.members.map((m) => m.personId) }));
+  const draftsView = drafts.map((d) => ({ ...decryptExpense(d), group: d.group }));
+  const templatesView = templates.map((t) => ({ ...decryptRecurring(t), group: t.group, payer: t.payer }));
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -55,13 +66,13 @@ export default async function RecurringPage() {
         </div>
       </div>
 
-      {drafts.length > 0 && (
+      {draftsView.length > 0 && (
         <div className="mt-6">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">
             Pending &mdash; review before they post
           </h2>
           <div className="flex flex-col gap-2">
-            {drafts.map((d) => (
+            {draftsView.map((d) => (
               <Link key={d.id} href={`/expenses/${d.id}/edit`}>
                 <Card className="border-dashed transition-colors hover:bg-muted/50">
                   <CardContent className="flex items-center justify-between py-3">
@@ -69,11 +80,11 @@ export default async function RecurringPage() {
                       <div className="font-medium">{d.description}</div>
                       <div className="text-xs text-muted-foreground">
                         Posts {format(d.date, "MMM d, yyyy")}
-                        {d.group ? ` · ${d.group.name}` : ""}
+                        {!d.group.isDirect ? ` · ${d.group.name}` : ""}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{formatMoney(d.amount.toString(), d.currency)}</span>
+                      <span className="text-sm font-medium">{formatMoney(d.amount, d.currency)}</span>
                       <Badge variant="secondary">Draft</Badge>
                     </div>
                   </CardContent>
@@ -85,14 +96,14 @@ export default async function RecurringPage() {
       )}
 
       <div className="mt-6 flex flex-col gap-2">
-        {templates.length === 0 && (
+        {templatesView.length === 0 && (
           <EmptyState
             icon={Repeat}
             title="No recurring expenses yet"
             description="Set up rent or subscriptions to auto-create on schedule."
           />
         )}
-        {templates.map((t) => {
+        {templatesView.map((t) => {
           const Icon = CATEGORY_ICONS[t.category];
           const rawSplit = t.splitTemplate as unknown as SplitTemplate;
           const editSplitType = rawSplit.splitType === "EXACT" ? "EXACT" : "EQUAL";
@@ -101,7 +112,7 @@ export default async function RecurringPage() {
             description: t.description,
             amount: t.amount.toString(),
             category: t.category,
-            groupId: t.groupId,
+            groupId: t.group.isDirect ? null : t.groupId,
             payerId: t.payerId,
             participantIds: rawSplit.participantIds,
             splitType: editSplitType,
@@ -123,7 +134,7 @@ export default async function RecurringPage() {
                     <div className="text-xs text-muted-foreground">
                       {CATEGORY_LABELS[t.category]} · {t.interval.toLowerCase()} · next{" "}
                       {format(t.nextOccurrence, "MMM d, yyyy")}
-                      {t.group ? ` · ${t.group.name}` : ""}
+                      {!t.group.isDirect ? ` · ${t.group.name}` : ""}
                     </div>
                   </div>
                 </div>

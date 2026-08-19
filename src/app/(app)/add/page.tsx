@@ -14,7 +14,7 @@ export default async function AddExpensePage({
   const [people, groups] = await Promise.all([
     prisma.person.findMany({ where: { id: { not: user.id } }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
-      where: { members: { some: { personId: user.id } }, archivedAt: null },
+      where: { members: { some: { personId: user.id } }, archivedAt: null, isDirect: false },
       include: { members: true },
       orderBy: { createdAt: "desc" },
     }),

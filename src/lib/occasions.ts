@@ -1,16 +1,30 @@
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
 import { getHomeCurrency, getExchangeRates, toHome } from "./currency";
+import { decryptField } from "./crypto";
 
-/** Distinct occasion tags currently in use, most recently used first. */
-export async function listOccasionNames(): Promise<string[]> {
+/**
+ * Distinct occasion tags currently in use within the viewer's groups, most recently used first.
+ * Occasion is encrypted with a random IV (like every other field), so identical tags produce
+ * different ciphertext -- DB-level `distinct` can't dedupe them. Fetch and dedupe after decrypting.
+ */
+export async function listOccasionNames(viewerGroupIds: string[]): Promise<string[]> {
+  if (viewerGroupIds.length === 0) return [];
   const rows = await prisma.expense.findMany({
-    where: { occasion: { not: null }, deletedAt: null },
-    select: { occasion: true },
-    distinct: ["occasion"],
+    where: { occasionEnc: { not: null }, deletedAt: null, groupId: { in: viewerGroupIds } },
+    select: { occasionEnc: true, groupId: true },
     orderBy: { date: "desc" },
   });
-  return rows.map((r) => r.occasion!).filter(Boolean);
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const r of rows) {
+    const name = r.occasionEnc ? decryptField(r.occasionEnc, r.groupId) : null;
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 export type OccasionSummary = {
@@ -21,10 +35,13 @@ export type OccasionSummary = {
   latestDate: Date;
 };
 
-/** Aggregate stats per occasion tag, most recently active first. */
-export async function getOccasionSummaries(): Promise<OccasionSummary[]> {
+/** Aggregate stats per occasion tag within the viewer's groups, most recently active first. */
+export async function getOccasionSummaries(viewerGroupIds: string[]): Promise<OccasionSummary[]> {
+  if (viewerGroupIds.length === 0) return [];
   const [expenses, homeCurrency, rates] = await Promise.all([
-    prisma.expense.findMany({ where: { occasion: { not: null }, deletedAt: null, status: "POSTED" } }),
+    prisma.expense.findMany({
+      where: { occasionEnc: { not: null }, deletedAt: null, status: "POSTED", groupId: { in: viewerGroupIds } },
+    }),
     getHomeCurrency(),
     getExchangeRates(),
   ]);
@@ -32,8 +49,9 @@ export async function getOccasionSummaries(): Promise<OccasionSummary[]> {
   const byOccasion = new Map<string, { total: Decimal; count: number; min: Date; max: Date }>();
 
   for (const e of expenses) {
-    const name = e.occasion!;
-    const amt = toHome(new Decimal(e.amount.toString()), e.currency, homeCurrency, rates);
+    const name = decryptField(e.occasionEnc!, e.groupId);
+    const amount = decryptField(e.amountEnc, e.groupId);
+    const amt = toHome(new Decimal(amount), e.currency, homeCurrency, rates);
     const existing = byOccasion.get(name);
     if (existing) {
       existing.total = existing.total.plus(amt);

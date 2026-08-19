@@ -3,12 +3,16 @@ import { format } from "date-fns";
 import { getOccasionSummaries } from "@/lib/occasions";
 import { getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
+import { requireUser } from "@/lib/session";
+import { getViewerGroupIds } from "@/lib/group-access";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/empty-state";
 import { Tag } from "lucide-react";
 
 export default async function OccasionsPage() {
-  const [summaries, homeCurrency] = await Promise.all([getOccasionSummaries(), getHomeCurrency()]);
+  const user = await requireUser();
+  const viewerGroupIds = await getViewerGroupIds(user.id);
+  const [summaries, homeCurrency] = await Promise.all([getOccasionSummaries(viewerGroupIds), getHomeCurrency()]);
 
   return (
     <div className="mx-auto max-w-2xl">

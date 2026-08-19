@@ -2,6 +2,7 @@ import { startOfMonth } from "date-fns";
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
 import { getHomeCurrency, getExchangeRates, toHome } from "./currency";
+import { decryptExpense, decryptSplit } from "./encrypted-fields";
 
 /** Total amount spent across a group's expenses (not per-person share), in home currency. */
 export async function getGroupTotalSpent(groupId: string): Promise<Decimal> {
@@ -12,7 +13,7 @@ export async function getGroupTotalSpent(groupId: string): Promise<Decimal> {
   ]);
 
   return expenses.reduce(
-    (sum, e) => sum.plus(toHome(new Decimal(e.amount.toString()), e.currency, homeCurrency, rates)),
+    (sum, e) => sum.plus(toHome(new Decimal(decryptExpense(e).amount), e.currency, homeCurrency, rates)),
     new Decimal(0),
   );
 }
@@ -32,7 +33,8 @@ export async function getUserSpendingThisMonth(userId: string): Promise<Decimal>
   ]);
 
   return splits.reduce(
-    (sum, s) => sum.plus(toHome(new Decimal(s.amount.toString()), s.expense.currency, homeCurrency, rates)),
+    (sum, s) =>
+      sum.plus(toHome(new Decimal(decryptSplit(s, s.expense.groupId).amount), s.expense.currency, homeCurrency, rates)),
     new Decimal(0),
   );
 }

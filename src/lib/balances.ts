@@ -1,6 +1,8 @@
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
 import { getExchangeRates, getHomeCurrency, toHome } from "./currency";
+import { getViewerGroupIds } from "./group-access";
+import { decryptPayment, decryptSplit, decryptSettlement } from "./encrypted-fields";
 
 export { getHomeCurrency } from "./currency";
 
@@ -51,26 +53,30 @@ function addDebt(ledger: Map<string, Map<string, Decimal>>, debtorId: string, cr
   row.set(creditorId, (row.get(creditorId) ?? new Decimal(0)).plus(amount));
 }
 
-export type LedgerOptions = { groupId?: string };
+export type LedgerOptions = { groupIds: string[] };
 
 /**
  * Builds the full directional debt ledger (ledger[debtor][creditor] = amount
- * owed, in home currency) from every posted expense and settlement,
- * optionally scoped to a single group. This is the single source of truth
- * for all balance views -- group balances, person balances, and direct
- * tabs are all derived from it, since a "direct tab" is just an expense
- * with no groupId feeding into the same global ledger.
+ * owed, in home currency) from every posted expense and settlement within
+ * the given groups. This is the single source of truth for all balance
+ * views -- group balances, person balances, and direct tabs are all
+ * derived from it, since a "direct tab" is just an expense scoped to an
+ * implicit 2-person group feeding into the same ledger. Callers must pass
+ * the viewer's own group memberships -- there is no "everything" mode, so a
+ * ledger can never include a group the caller isn't in.
  */
-export async function buildLedger(options: LedgerOptions = {}): Promise<Map<string, Map<string, Decimal>>> {
+export async function buildLedger(options: LedgerOptions): Promise<Map<string, Map<string, Decimal>>> {
   const homeCurrency = await getHomeCurrency();
   const rates = await getExchangeRates();
   const ledger = new Map<string, Map<string, Decimal>>();
+
+  if (options.groupIds.length === 0) return ledger;
 
   const expenses = await prisma.expense.findMany({
     where: {
       deletedAt: null,
       status: "POSTED",
-      ...(options.groupId ? { groupId: options.groupId } : {}),
+      groupId: { in: options.groupIds },
     },
     include: { payments: true, splits: true },
   });
@@ -78,11 +84,13 @@ export async function buildLedger(options: LedgerOptions = {}): Promise<Map<stri
   for (const expense of expenses) {
     const nets = new Map<string, Decimal>();
     for (const payment of expense.payments) {
-      const amt = toHome(new Decimal(payment.amount.toString()), expense.currency, homeCurrency, rates);
+      const decrypted = decryptPayment(payment, expense.groupId);
+      const amt = toHome(new Decimal(decrypted.amount), expense.currency, homeCurrency, rates);
       nets.set(payment.personId, (nets.get(payment.personId) ?? new Decimal(0)).plus(amt));
     }
     for (const split of expense.splits) {
-      const amt = toHome(new Decimal(split.amount.toString()), expense.currency, homeCurrency, rates);
+      const decrypted = decryptSplit(split, expense.groupId);
+      const amt = toHome(new Decimal(decrypted.amount), expense.currency, homeCurrency, rates);
       nets.set(split.personId, (nets.get(split.personId) ?? new Decimal(0)).minus(amt));
     }
     for (const debt of settleNets(nets)) {
@@ -93,12 +101,13 @@ export async function buildLedger(options: LedgerOptions = {}): Promise<Map<stri
   const settlements = await prisma.settlement.findMany({
     where: {
       deletedAt: null,
-      ...(options.groupId ? { groupId: options.groupId } : {}),
+      groupId: { in: options.groupIds },
     },
   });
 
   for (const settlement of settlements) {
-    const amt = toHome(new Decimal(settlement.amount.toString()), settlement.currency, homeCurrency, rates);
+    const decrypted = decryptSettlement(settlement);
+    const amt = toHome(new Decimal(decrypted.amount), settlement.currency, homeCurrency, rates);
     // paying down a debt to `to` is equivalent to `to` now owing `from` that amount
     addDebt(ledger, settlement.toPersonId, settlement.fromPersonId, amt);
   }
@@ -131,9 +140,10 @@ export function netPairwise(ledger: Map<string, Map<string, Decimal>>): Debt[] {
 
 export type PersonBalance = { counterpartyId: string; netOwedToYou: Decimal };
 
-/** Per-counterparty balances for one person, across every group and direct tab combined. */
+/** Per-counterparty balances for one person, across every group and direct tab they belong to. */
 export async function getPersonBalances(personId: string): Promise<PersonBalance[]> {
-  const ledger = await buildLedger();
+  const groupIds = await getViewerGroupIds(personId);
+  const ledger = await buildLedger({ groupIds });
   const pairwise = netPairwise(ledger);
 
   return pairwise
@@ -151,7 +161,7 @@ export function sumNetBalance(balances: PersonBalance[]): Decimal {
 
 /** Simplified minimum-transaction debts for a group, using only that group's members and activity. */
 export async function getGroupSimplifiedDebts(groupId: string): Promise<Debt[]> {
-  const ledger = await buildLedger({ groupId });
+  const ledger = await buildLedger({ groupIds: [groupId] });
   const pairwise = netPairwise(ledger);
 
   const nets = new Map<string, Decimal>();

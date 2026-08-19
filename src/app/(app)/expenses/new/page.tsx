@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/session";
 import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
 import { listOccasionNames } from "@/lib/occasions";
+import { getViewerGroupIds } from "@/lib/group-access";
 import { NewExpenseClient } from "./new-expense-client";
 
 export default async function NewExpensePage({
@@ -12,16 +13,17 @@ export default async function NewExpensePage({
 }) {
   const user = await requireUser();
   const { group: initialGroupId, person: initialPersonId } = await searchParams;
+  const viewerGroupIds = await getViewerGroupIds(user.id);
 
   const [people, groups, homeCurrency, occasionSuggestions] = await Promise.all([
     prisma.person.findMany({ where: { id: { not: user.id } }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
-      where: { members: { some: { personId: user.id } }, archivedAt: null },
+      where: { members: { some: { personId: user.id } }, archivedAt: null, isDirect: false },
       include: { members: true },
       orderBy: { createdAt: "desc" },
     }),
     getHomeCurrency(),
-    listOccasionNames(),
+    listOccasionNames(viewerGroupIds),
   ]);
 
   const pickablePeople = people.filter((p) => !p.archivedAt || p.id === initialPersonId);

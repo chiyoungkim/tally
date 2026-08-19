@@ -6,7 +6,10 @@ import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
+import { encryptExpenseFields, encryptPaymentFields, encryptSplitFields, encryptItemFields } from "@/lib/encrypted-fields";
+import { encryptField, decryptField } from "@/lib/crypto";
 import { equalSplit, sharesSplit, percentageSplit, itemizedSplit, sumDecimals } from "@/lib/split";
 import { CATEGORIES } from "@/lib/categories";
 import type { Category, SplitType } from "@prisma/client";
@@ -90,17 +93,19 @@ function computeSplits(payload: Payload, amount: Decimal): Map<string, Decimal> 
   }
 }
 
-function splitsToCreateInput(payload: Payload, splits: Map<string, Decimal>) {
-  return Array.from(splits.entries()).map(([personId, amt]) => ({
-    personId,
-    amount: amt.toString(),
-    shareValue:
+function splitsToCreateInput(payload: Payload, splits: Map<string, Decimal>, groupId: string) {
+  return Array.from(splits.entries()).map(([personId, amt]) => {
+    const shareValue =
       payload.splitType === "PERCENTAGE"
         ? (payload.percentages?.[personId] ?? null)
         : payload.splitType === "SHARES"
           ? (payload.shares?.[personId] ?? null)
-          : null,
-  }));
+          : null;
+    return {
+      personId,
+      ...encryptSplitFields(groupId, amt.toString(), shareValue),
+    };
+  });
 }
 
 export async function saveExpenseAction(
@@ -128,29 +133,67 @@ export async function saveExpenseAction(
   const splits = computeSplits(payload, amount);
   if (typeof splits === "string") return splits;
 
+  const isEdit = Boolean(payload.expenseId);
+
+  if (isEdit) {
+    const existing = await prisma.expense.findUnique({ where: { id: payload.expenseId! } });
+    if (!existing || existing.deletedAt) return "Expense not found";
+    if (!(await isGroupMember(existing.groupId, user.id))) return "You don't have access to this expense";
+  }
+
+  let groupId: string;
+  if (payload.groupId) {
+    if (!(await isGroupMember(payload.groupId, user.id))) return "You're not a member of this group";
+    groupId = payload.groupId;
+  } else {
+    const peopleInvolved = new Set([...payload.payers.map((p) => p.personId), ...payload.participantIds]);
+    if (peopleInvolved.size !== 2) {
+      return "Direct expenses are between exactly two people — create a group for more";
+    }
+    const [personAId, personBId] = Array.from(peopleInvolved);
+    groupId = await getOrCreateDirectGroup(personAId, personBId);
+  }
+
+  const taxAmount = payload.taxAmount ? payload.taxAmount : null;
+  const tipAmount = payload.tipAmount ? payload.tipAmount : null;
+  const receiptUrl = payload.receiptUrl || null;
+  const notes = payload.notes || null;
+  const occasion = payload.occasion || null;
+
   const baseData = {
-    description: payload.description,
-    amount: amount.toString(),
     currency: payload.currency,
     date: new Date(payload.date),
     category: payload.category as Category,
     splitType: payload.splitType as SplitType,
-    groupId: payload.groupId,
-    notes: payload.notes || null,
-    receiptUrl: payload.receiptUrl || null,
-    taxAmount: payload.taxAmount ? payload.taxAmount : null,
-    tipAmount: payload.tipAmount ? payload.tipAmount : null,
-    occasion: payload.occasion || null,
+    groupId,
+    ...encryptExpenseFields(groupId, {
+      description: payload.description,
+      amount: amount.toString(),
+      taxAmount,
+      tipAmount,
+      receiptUrl,
+      notes,
+      occasion,
+    }),
   };
 
-  const isEdit = Boolean(payload.expenseId);
-  let expenseId: string;
+  const paymentsCreate = payload.payers.map((p) => ({
+    personId: p.personId,
+    ...encryptPaymentFields(groupId, p.amount),
+  }));
+  const itemsCreate =
+    payload.splitType === "ITEMIZED" && payload.items
+      ? {
+          create: payload.items.map((item) => ({
+            ...encryptItemFields(groupId, item.description, item.amount),
+            assignments: { create: item.assignedPersonIds.map((personId) => ({ personId })) },
+          })),
+        }
+      : undefined;
 
+  let expenseId: string;
   if (isEdit) {
     expenseId = payload.expenseId!;
-    const existing = await prisma.expense.findUnique({ where: { id: expenseId } });
-    if (!existing || existing.deletedAt) return "Expense not found";
-
     await prisma.$transaction([
       prisma.expensePayment.deleteMany({ where: { expenseId } }),
       prisma.expenseSplit.deleteMany({ where: { expenseId } }),
@@ -159,53 +202,41 @@ export async function saveExpenseAction(
         where: { id: expenseId },
         data: {
           ...baseData,
-          payments: { create: payload.payers.map((p) => ({ personId: p.personId, amount: p.amount })) },
-          splits: { create: splitsToCreateInput(payload, splits) },
-          items:
-            payload.splitType === "ITEMIZED" && payload.items
-              ? {
-                  create: payload.items.map((item) => ({
-                    description: item.description,
-                    amount: item.amount,
-                    assignments: { create: item.assignedPersonIds.map((personId) => ({ personId })) },
-                  })),
-                }
-              : undefined,
+          payments: { create: paymentsCreate },
+          splits: { create: splitsToCreateInput(payload, splits, groupId) },
+          items: itemsCreate,
         },
       }),
     ]);
 
-    await recordAudit("EXPENSE", expenseId, "UPDATE", user.id, {
-      description: payload.description,
-      amount: amount.toString(),
-      splitType: payload.splitType,
-    });
+    await recordAudit(
+      "EXPENSE",
+      expenseId,
+      "UPDATE",
+      user.id,
+      { description: payload.description, amount: amount.toString(), splitType: payload.splitType },
+      groupId,
+    );
   } else {
     const expense = await prisma.expense.create({
       data: {
         ...baseData,
         createdById: user.id,
-        payments: { create: payload.payers.map((p) => ({ personId: p.personId, amount: p.amount })) },
-        splits: { create: splitsToCreateInput(payload, splits) },
-        items:
-          payload.splitType === "ITEMIZED" && payload.items
-            ? {
-                create: payload.items.map((item) => ({
-                  description: item.description,
-                  amount: item.amount,
-                  assignments: { create: item.assignedPersonIds.map((personId) => ({ personId })) },
-                })),
-              }
-            : undefined,
+        payments: { create: paymentsCreate },
+        splits: { create: splitsToCreateInput(payload, splits, groupId) },
+        items: itemsCreate,
       },
     });
     expenseId = expense.id;
 
-    await recordAudit("EXPENSE", expenseId, "CREATE", user.id, {
-      description: payload.description,
-      amount: amount.toString(),
-      splitType: payload.splitType,
-    });
+    await recordAudit(
+      "EXPENSE",
+      expenseId,
+      "CREATE",
+      user.id,
+      { description: payload.description, amount: amount.toString(), splitType: payload.splitType },
+      groupId,
+    );
   }
 
   revalidatePath("/");
@@ -213,9 +244,11 @@ export async function saveExpenseAction(
   revalidatePath("/groups");
   revalidatePath("/occasions");
   revalidatePath(`/expenses/${expenseId}`);
-  if (payload.groupId) revalidatePath(`/groups/${payload.groupId}`);
+  revalidatePath(`/groups/${groupId}`);
   for (const id of payload.participantIds) revalidatePath(`/people/${id}`);
 
+  // payload.groupId (pre-resolution) reflects the user's actual choice in the form --
+  // a "direct" pick still redirects to the expense, not the hidden implicit group.
   redirect(payload.groupId ? `/groups/${payload.groupId}` : `/expenses/${expenseId}`);
 }
 
@@ -226,10 +259,19 @@ export async function bulkSetOccasionAction(expenseIds: string[], occasion: stri
   if (!trimmed) return { error: "Enter an occasion name" };
   if (expenseIds.length === 0) return { error: "Pick at least one expense" };
 
+  const expenses = await prisma.expense.findMany({ where: { id: { in: expenseIds } }, select: { id: true, groupId: true } });
+  const allowed = (
+    await Promise.all(expenses.map(async (e) => ((await isGroupMember(e.groupId, user.id)) ? e : null)))
+  ).filter((e): e is { id: string; groupId: string } => e !== null);
+  if (allowed.length === 0) return { error: "You don't have access to these expenses" };
+
   await Promise.all(
-    expenseIds.map(async (id) => {
-      await prisma.expense.update({ where: { id }, data: { occasion: trimmed } });
-      await recordAudit("EXPENSE", id, "UPDATE", user.id, { occasion: trimmed });
+    allowed.map(async ({ id, groupId }) => {
+      await prisma.expense.update({
+        where: { id },
+        data: { occasionEnc: encryptField(trimmed, groupId) },
+      });
+      await recordAudit("EXPENSE", id, "UPDATE", user.id, { occasion: trimmed }, groupId);
     }),
   );
 
@@ -242,12 +284,15 @@ export async function removeFromOccasionAction(expenseId: string): Promise<void>
   const user = await requireUser();
   const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
   if (!expense) return;
+  if (!(await isGroupMember(expense.groupId, user.id))) return;
 
-  await prisma.expense.update({ where: { id: expenseId }, data: { occasion: null } });
-  await recordAudit("EXPENSE", expenseId, "UPDATE", user.id, { occasion: null });
+  const currentOccasion = expense.occasionEnc ? decryptField(expense.occasionEnc, expense.groupId) : null;
+
+  await prisma.expense.update({ where: { id: expenseId }, data: { occasionEnc: null } });
+  await recordAudit("EXPENSE", expenseId, "UPDATE", user.id, { occasion: null }, expense.groupId);
 
   revalidatePath("/occasions");
-  if (expense.occasion) revalidatePath(`/occasions/${encodeURIComponent(expense.occasion)}`);
+  if (currentOccasion) revalidatePath(`/occasions/${encodeURIComponent(currentOccasion)}`);
 }
 
 export async function deleteExpenseAction(expenseId: string, returnTo?: string): Promise<void> {
@@ -255,18 +300,21 @@ export async function deleteExpenseAction(expenseId: string, returnTo?: string):
 
   const expense = await prisma.expense.findUnique({
     where: { id: expenseId },
-    include: { splits: true },
+    include: { splits: true, group: true },
   });
   if (!expense || expense.deletedAt) return;
+  if (!(await isGroupMember(expense.groupId, user.id))) return;
+
+  const description = decryptField(expense.descriptionEnc, expense.groupId);
 
   await prisma.expense.update({ where: { id: expenseId }, data: { deletedAt: new Date() } });
-  await recordAudit("EXPENSE", expenseId, "DELETE", user.id, { description: expense.description });
+  await recordAudit("EXPENSE", expenseId, "DELETE", user.id, { description }, expense.groupId);
 
   revalidatePath("/");
   revalidatePath("/people");
   revalidatePath("/groups");
-  if (expense.groupId) revalidatePath(`/groups/${expense.groupId}`);
+  revalidatePath(`/groups/${expense.groupId}`);
   for (const split of expense.splits) revalidatePath(`/people/${split.personId}`);
 
-  redirect(returnTo ?? (expense.groupId ? `/groups/${expense.groupId}` : "/"));
+  redirect(returnTo ?? (expense.group.isDirect ? "/" : `/groups/${expense.groupId}`));
 }

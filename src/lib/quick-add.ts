@@ -4,6 +4,8 @@ import { prisma } from "./prisma";
 import { recordAudit } from "./audit";
 import { equalSplit, sharesSplit, percentageSplit, sumDecimals } from "./split";
 import { CATEGORIES } from "./categories";
+import { isGroupMember, getOrCreateDirectGroup } from "./group-access";
+import { encryptExpenseFields, encryptPaymentFields, encryptSplitFields } from "./encrypted-fields";
 import type { Category, SplitType } from "@prisma/client";
 
 const decimalString = z.string().refine((v) => !new Decimal(v || "0").isNaN(), "Invalid amount");
@@ -24,13 +26,14 @@ export type QuickAddInput = z.infer<typeof quickAddSchema>;
 export async function quickAddExpense(
   userId: string,
   input: QuickAddInput,
-): Promise<{ error?: string; expenseId?: string; groupId?: string | null; targetId?: string }> {
+): Promise<{ error?: string; expenseId?: string; groupId?: string; targetId?: string }> {
   const { amount, description, targetType, targetId, category, splitType, splitValues } = input;
 
   let participantIds: string[];
-  let groupId: string | null = null;
+  let groupId: string;
 
   if (targetType === "group") {
+    if (!(await isGroupMember(targetId, userId))) return { error: "You're not a member of that group." };
     const members = await prisma.groupMember.findMany({ where: { groupId: targetId } });
     if (members.length === 0) return { error: "That group has no members." };
     participantIds = members.map((m) => m.personId);
@@ -38,6 +41,7 @@ export async function quickAddExpense(
   } else {
     if (targetId === userId) return { error: "Pick someone other than yourself." };
     participantIds = [userId, targetId];
+    groupId = await getOrCreateDirectGroup(userId, targetId);
   }
 
   const amountDecimal = new Decimal(amount).toDecimalPlaces(2);
@@ -71,32 +75,44 @@ export async function quickAddExpense(
       break;
   }
 
+  const amountStr = amountDecimal.toString();
   const expense = await prisma.expense.create({
     data: {
-      description,
-      amount: amountDecimal.toString(),
       date: new Date(),
       category: category as Category,
       splitType: splitType as SplitType,
       groupId,
       createdById: userId,
-      payments: { create: [{ personId: userId, amount: amountDecimal.toString() }] },
+      ...encryptExpenseFields(groupId, { description, amount: amountStr }),
+      payments: {
+        create: [
+          {
+            personId: userId,
+            ...encryptPaymentFields(groupId, amountStr),
+          },
+        ],
+      },
       splits: {
-        create: Array.from(splits.entries()).map(([personId, amt]) => ({
-          personId,
-          amount: amt.toString(),
-          shareValue:
-            splitType === "PERCENTAGE" || splitType === "SHARES" ? (splitValues?.[personId] ?? null) : null,
-        })),
+        create: Array.from(splits.entries()).map(([personId, amt]) => {
+          const shareValue =
+            splitType === "PERCENTAGE" || splitType === "SHARES" ? (splitValues?.[personId] ?? null) : null;
+          return {
+            personId,
+            ...encryptSplitFields(groupId, amt.toString(), shareValue),
+          };
+        }),
       },
     },
   });
 
-  await recordAudit("EXPENSE", expense.id, "CREATE", userId, {
-    description,
-    amount: amountDecimal.toString(),
-    quickAdd: true,
-  });
+  await recordAudit(
+    "EXPENSE",
+    expense.id,
+    "CREATE",
+    userId,
+    { description, amount: amountStr, quickAdd: true },
+    groupId,
+  );
 
   return { expenseId: expense.id, groupId, targetId };
 }

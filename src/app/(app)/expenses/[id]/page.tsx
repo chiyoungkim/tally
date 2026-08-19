@@ -3,6 +3,8 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { isGroupMember } from "@/lib/group-access";
+import { decryptExpense, decryptPayment, decryptSplit, decryptItem } from "@/lib/encrypted-fields";
 import { formatMoney } from "@/lib/money";
 import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { deleteExpenseAction } from "../actions";
@@ -13,7 +15,7 @@ import { Pencil, Trash2 } from "lucide-react";
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireUser();
+  const user = await requireUser();
 
   const [expense, auditLog] = await Promise.all([
     prisma.expense.findUnique({
@@ -33,25 +35,34 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
     }),
   ]);
   if (!expense || expense.deletedAt) notFound();
+  if (!(await isGroupMember(expense.groupId, user.id))) notFound();
 
-  const Icon = CATEGORY_ICONS[expense.category];
+  const decrypted = decryptExpense(expense);
+  const expenseView = {
+    ...decrypted,
+    payments: expense.payments.map((p) => ({ ...decryptPayment(p, expense.groupId), person: p.person })),
+    splits: expense.splits.map((s) => ({ ...decryptSplit(s, expense.groupId), person: s.person })),
+    items: expense.items.map((item) => ({ ...decryptItem(item, expense.groupId), assignments: item.assignments })),
+  };
+
+  const Icon = CATEGORY_ICONS[expenseView.category];
 
   return (
     <div className="mx-auto max-w-2xl">
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
-          <div className={cn("flex size-10 items-center justify-center rounded-full", CATEGORY_COLORS[expense.category])}>
+          <div className={cn("flex size-10 items-center justify-center rounded-full", CATEGORY_COLORS[expenseView.category])}>
             <Icon className="size-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold">{expense.description}</h1>
+            <h1 className="text-xl font-semibold">{expenseView.description}</h1>
             <p className="text-sm text-muted-foreground">
-              {format(expense.date, "MMM d, yyyy")} · {CATEGORY_LABELS[expense.category]}
-              {expense.group && (
+              {format(expenseView.date, "MMM d, yyyy")} · {CATEGORY_LABELS[expenseView.category]}
+              {expenseView.group && (
                 <>
                   {" · "}
-                  <Link href={`/groups/${expense.group.id}`} className="underline">
-                    {expense.group.name}
+                  <Link href={`/groups/${expenseView.group.id}`} className="underline">
+                    {expenseView.group.name}
                   </Link>
                 </>
               )}
@@ -60,7 +71,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         </div>
         <div className="flex gap-1">
           <Button
-            render={<Link href={`/expenses/${expense.id}/edit`} />}
+            render={<Link href={`/expenses/${expenseView.id}/edit`} />}
             nativeButton={false}
             size="icon-sm"
             variant="ghost"
@@ -70,8 +81,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
           <form
             action={deleteExpenseAction.bind(
               null,
-              expense.id,
-              expense.groupId ? `/groups/${expense.groupId}` : "/",
+              expenseView.id,
+              expenseView.group.isDirect ? "/" : `/groups/${expenseView.groupId}`,
             )}
           >
             <ConfirmSubmitButton
@@ -85,16 +96,16 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         </div>
       </div>
 
-      <p className="mt-4 text-3xl font-semibold">{formatMoney(expense.amount.toString(), expense.currency)}</p>
+      <p className="mt-4 text-3xl font-semibold">{formatMoney(expenseView.amount.toString(), expenseView.currency)}</p>
 
       <div className="mt-6 grid grid-cols-2 gap-6">
         <div>
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Paid by</h2>
           <div className="flex flex-col gap-1 text-sm">
-            {expense.payments.map((p) => (
+            {expenseView.payments.map((p) => (
               <div key={p.id} className="flex justify-between">
                 <span>{p.person.name}</span>
-                <span>{formatMoney(p.amount.toString(), expense.currency)}</span>
+                <span>{formatMoney(p.amount.toString(), expenseView.currency)}</span>
               </div>
             ))}
           </div>
@@ -102,21 +113,21 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         <div>
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Split</h2>
           <div className="flex flex-col gap-1 text-sm">
-            {expense.splits.map((s) => (
+            {expenseView.splits.map((s) => (
               <div key={s.id} className="flex justify-between">
                 <span>{s.person.name}</span>
-                <span>{formatMoney(s.amount.toString(), expense.currency)}</span>
+                <span>{formatMoney(s.amount.toString(), expenseView.currency)}</span>
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {expense.items.length > 0 && (
+      {expenseView.items.length > 0 && (
         <div className="mt-6">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Items</h2>
           <div className="flex flex-col gap-1 text-sm">
-            {expense.items.map((item) => (
+            {expenseView.items.map((item) => (
               <div key={item.id} className="flex justify-between">
                 <span>
                   {item.description}{" "}
@@ -124,43 +135,43 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
                     ({item.assignments.map((a) => a.person.name).join(", ")})
                   </span>
                 </span>
-                <span>{formatMoney(item.amount.toString(), expense.currency)}</span>
+                <span>{formatMoney(item.amount.toString(), expenseView.currency)}</span>
               </div>
             ))}
-            {expense.taxAmount && (
+            {expenseView.taxAmount && (
               <div className="flex justify-between text-muted-foreground">
                 <span>Tax</span>
-                <span>{formatMoney(expense.taxAmount.toString(), expense.currency)}</span>
+                <span>{formatMoney(expenseView.taxAmount.toString(), expenseView.currency)}</span>
               </div>
             )}
-            {expense.tipAmount && (
+            {expenseView.tipAmount && (
               <div className="flex justify-between text-muted-foreground">
                 <span>Tip</span>
-                <span>{formatMoney(expense.tipAmount.toString(), expense.currency)}</span>
+                <span>{formatMoney(expenseView.tipAmount.toString(), expenseView.currency)}</span>
               </div>
             )}
           </div>
         </div>
       )}
 
-      {expense.receiptUrl && (
+      {expenseView.receiptUrl && (
         <div className="mt-6">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Receipt</h2>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={expense.receiptUrl} alt="Receipt" className="max-w-sm rounded-md border" />
+          <img src={expenseView.receiptUrl} alt="Receipt" className="max-w-sm rounded-md border" />
         </div>
       )}
 
-      {expense.notes && (
+      {expenseView.notes && (
         <div className="mt-6">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">Notes</h2>
-          <p className="text-sm">{expense.notes}</p>
+          <p className="text-sm">{expenseView.notes}</p>
         </div>
       )}
 
       <div className="mt-8 border-t pt-4">
         <p className="text-xs text-muted-foreground">
-          Added by {expense.createdBy.name} on {format(expense.createdAt, "MMM d, yyyy")}
+          Added by {expenseView.createdBy.name} on {format(expenseView.createdAt, "MMM d, yyyy")}
         </p>
         {auditLog.length > 0 && (
           <div className="mt-2 flex flex-col gap-1">

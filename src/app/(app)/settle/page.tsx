@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { isGroupMember } from "@/lib/group-access";
 import { getPairBalance, getGroupSimplifiedDebts, getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
 import { SettleForm } from "./settle-form";
@@ -45,6 +46,8 @@ export default async function SettlePage({
 
   // Group pairing chosen: /settle?group=X&from=A&to=B&amount=Z
   if (groupId && from && to) {
+    if (!(await isGroupMember(groupId, user.id))) return <p>Group not found.</p>;
+
     const [fromPerson, toPerson] = await Promise.all([
       prisma.person.findUnique({ where: { id: from } }),
       prisma.person.findUnique({ where: { id: to } }),
@@ -72,6 +75,8 @@ export default async function SettlePage({
 
   // Group, no pairing chosen yet: show the simplified debts to pick from
   if (groupId) {
+    if (!(await isGroupMember(groupId, user.id))) return <p>Group not found.</p>;
+
     const [group, debts] = await Promise.all([
       prisma.group.findUnique({ where: { id: groupId }, include: { members: { include: { person: true } } } }),
       getGroupSimplifiedDebts(groupId),

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getViewerGroupIds } from "@/lib/group-access";
+import { decryptExpense, decryptPayment, decryptSplit } from "@/lib/encrypted-fields";
 
 function csvField(value: string): string {
   if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
@@ -25,10 +27,13 @@ export async function GET(request: NextRequest) {
     dateFilter.lte = end;
   }
 
+  const viewerGroupIds = await getViewerGroupIds(session.user.id);
+
   const expenses = await prisma.expense.findMany({
     where: {
       deletedAt: null,
       status: "POSTED",
+      groupId: { in: viewerGroupIds },
       ...(from || to ? { date: dateFilter } : {}),
     },
     include: {
@@ -52,16 +57,19 @@ export async function GET(request: NextRequest) {
   ];
 
   const rows = expenses.map((e) => {
-    const paidBy = e.payments.map((p) => `${p.person.name} (${p.amount.toString()})`).join("; ");
-    const split = e.splits.map((s) => `${s.person.name}: ${s.amount.toString()}`).join("; ");
+    const decrypted = decryptExpense(e);
+    const paidBy = e.payments
+      .map((p) => `${p.person.name} (${decryptPayment(p, e.groupId).amount})`)
+      .join("; ");
+    const split = e.splits.map((s) => `${s.person.name}: ${decryptSplit(s, e.groupId).amount}`).join("; ");
     return [
       e.date.toISOString().slice(0, 10),
-      e.description,
+      decrypted.description,
       e.category,
-      e.amount.toString(),
+      decrypted.amount,
       e.currency,
-      e.group?.name ?? "Direct",
-      e.occasion ?? "",
+      e.group.isDirect ? "Direct" : e.group.name,
+      decrypted.occasion ?? "",
       paidBy,
       split,
     ];

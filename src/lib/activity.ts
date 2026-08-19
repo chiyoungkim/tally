@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { decryptExpense, decryptPayment, decryptSplit, decryptSettlement } from "./encrypted-fields";
 
 const expenseInclude = {
   payments: { include: { person: true } },
@@ -14,8 +15,19 @@ const settlementInclude = {
   createdBy: true,
 } as const;
 
-type ExpenseWithRelations = Awaited<ReturnType<typeof prisma.expense.findMany<{ include: typeof expenseInclude }>>>[number];
-type SettlementWithRelations = Awaited<ReturnType<typeof prisma.settlement.findMany<{ include: typeof settlementInclude }>>>[number];
+type RawExpense = Awaited<ReturnType<typeof prisma.expense.findMany<{ include: typeof expenseInclude }>>>[number];
+type RawSettlement = Awaited<ReturnType<typeof prisma.settlement.findMany<{ include: typeof settlementInclude }>>>[number];
+
+function decryptExpenseForActivity(e: RawExpense) {
+  return {
+    ...decryptExpense(e),
+    payments: e.payments.map((p) => ({ ...decryptPayment(p, e.groupId), person: p.person })),
+    splits: e.splits.map((s) => ({ ...decryptSplit(s, e.groupId), person: s.person })),
+  };
+}
+
+type ExpenseWithRelations = ReturnType<typeof decryptExpenseForActivity>;
+type SettlementWithRelations = ReturnType<typeof decryptSettlement<RawSettlement>>;
 
 export type ActivityItem =
   | { type: "expense"; date: Date; expense: ExpenseWithRelations }
@@ -70,10 +82,10 @@ export async function getActivityForGroup(groupId: string): Promise<ActivityItem
   return mergeActivity(expenses, settlements);
 }
 
-function mergeActivity(expenses: ExpenseWithRelations[], settlements: SettlementWithRelations[]): ActivityItem[] {
+function mergeActivity(expenses: RawExpense[], settlements: RawSettlement[]): ActivityItem[] {
   const items: ActivityItem[] = [
-    ...expenses.map((expense) => ({ type: "expense" as const, date: expense.date, expense })),
-    ...settlements.map((settlement) => ({ type: "settlement" as const, date: settlement.date, settlement })),
+    ...expenses.map((e) => ({ type: "expense" as const, date: e.date, expense: decryptExpenseForActivity(e) })),
+    ...settlements.map((s) => ({ type: "settlement" as const, date: s.date, settlement: decryptSettlement(s) })),
   ];
   return items.sort((a, b) => b.date.getTime() - a.date.getTime());
 }

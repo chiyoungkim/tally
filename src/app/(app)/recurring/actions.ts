@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
+import { encryptRecurringFields } from "@/lib/encrypted-fields";
 import { runRecurringExpenseJob } from "@/lib/recurring";
 import { CATEGORIES } from "@/lib/categories";
 import type { Category } from "@prisma/client";
@@ -58,39 +60,63 @@ export async function saveRecurringExpenseAction(
   const dayOfPeriod =
     payload.interval === "WEEKLY" ? new Date(payload.nextOccurrence).getDay() : new Date(payload.nextOccurrence).getDate();
 
+  if (payload.templateId) {
+    const existing = await prisma.recurringExpense.findUnique({ where: { id: payload.templateId } });
+    if (!existing) return "Recurring expense not found";
+    if (!(await isGroupMember(existing.groupId, user.id))) return "You don't have access to this recurring expense";
+  }
+
+  let groupId: string;
+  if (payload.groupId) {
+    if (!(await isGroupMember(payload.groupId, user.id))) return "You're not a member of this group";
+    groupId = payload.groupId;
+  } else {
+    const peopleInvolved = new Set([payload.payerId, ...payload.participantIds]);
+    if (peopleInvolved.size !== 2) {
+      return "Direct recurring expenses are between exactly two people — create a group for more";
+    }
+    const [personAId, personBId] = Array.from(peopleInvolved);
+    groupId = await getOrCreateDirectGroup(personAId, personBId);
+  }
+
+  const splitTemplate = {
+    splitType: payload.splitType,
+    participantIds: payload.participantIds,
+    values: payload.splitType === "EXACT" ? payload.exactAmounts : undefined,
+  };
+
   const data = {
-    description: payload.description,
-    amount: amount.toString(),
     currency: payload.currency,
     category: payload.category as Category,
-    groupId: payload.groupId || null,
+    groupId,
     payerId: payload.payerId,
-    splitTemplate: {
-      splitType: payload.splitType,
-      participantIds: payload.participantIds,
-      values: payload.splitType === "EXACT" ? payload.exactAmounts : undefined,
-    },
     interval: payload.interval,
     dayOfPeriod,
     nextOccurrence: new Date(payload.nextOccurrence),
     leadDays: payload.leadDays,
+    ...encryptRecurringFields(groupId, payload.description, amount.toString(), splitTemplate),
   };
 
   if (payload.templateId) {
-    const existing = await prisma.recurringExpense.findUnique({ where: { id: payload.templateId } });
-    if (!existing) return "Recurring expense not found";
-
     await prisma.recurringExpense.update({ where: { id: payload.templateId }, data });
-    await recordAudit("RECURRING_EXPENSE", payload.templateId, "UPDATE", user.id, {
-      description: payload.description,
-      amount: amount.toString(),
-    });
+    await recordAudit(
+      "RECURRING_EXPENSE",
+      payload.templateId,
+      "UPDATE",
+      user.id,
+      { description: payload.description, amount: amount.toString() },
+      groupId,
+    );
   } else {
     const template = await prisma.recurringExpense.create({ data });
-    await recordAudit("RECURRING_EXPENSE", template.id, "CREATE", user.id, {
-      description: payload.description,
-      amount: amount.toString(),
-    });
+    await recordAudit(
+      "RECURRING_EXPENSE",
+      template.id,
+      "CREATE",
+      user.id,
+      { description: payload.description, amount: amount.toString() },
+      groupId,
+    );
   }
 
   revalidatePath("/recurring");
@@ -98,15 +124,23 @@ export async function saveRecurringExpenseAction(
 
 export async function toggleRecurringExpenseAction(id: string, active: boolean): Promise<void> {
   const user = await requireUser();
+  const existing = await prisma.recurringExpense.findUnique({ where: { id } });
+  if (!existing) return;
+  if (!(await isGroupMember(existing.groupId, user.id))) return;
+
   await prisma.recurringExpense.update({ where: { id }, data: { active } });
-  await recordAudit("RECURRING_EXPENSE", id, "UPDATE", user.id, { active });
+  await recordAudit("RECURRING_EXPENSE", id, "UPDATE", user.id, { active }, existing.groupId);
   revalidatePath("/recurring");
 }
 
 export async function deleteRecurringExpenseAction(id: string): Promise<void> {
   const user = await requireUser();
+  const existing = await prisma.recurringExpense.findUnique({ where: { id } });
+  if (!existing) return;
+  if (!(await isGroupMember(existing.groupId, user.id))) return;
+
   await prisma.recurringExpense.delete({ where: { id } });
-  await recordAudit("RECURRING_EXPENSE", id, "DELETE", user.id, {});
+  await recordAudit("RECURRING_EXPENSE", id, "DELETE", user.id, {}, existing.groupId);
   revalidatePath("/recurring");
 }
 

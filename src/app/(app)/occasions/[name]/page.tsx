@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { getViewerGroupIds } from "@/lib/group-access";
+import { decryptExpense, decryptPayment } from "@/lib/encrypted-fields";
 import { getHomeCurrency } from "@/lib/balances";
 import { formatMoney } from "@/lib/money";
 import { OccasionExpenseList } from "./occasion-expense-list";
@@ -11,32 +13,34 @@ import { getExchangeRates, toHome } from "@/lib/currency";
 export default async function OccasionDetailPage({ params }: { params: Promise<{ name: string }> }) {
   const { name: encodedName } = await params;
   const name = decodeURIComponent(encodedName);
-  await requireUser();
+  const user = await requireUser();
+  const viewerGroupIds = await getViewerGroupIds(user.id);
 
-  const [taggedExpenses, homeCurrency, rates, candidateExpenses] = await Promise.all([
+  const [allExpenses, homeCurrency, rates] = await Promise.all([
     prisma.expense.findMany({
-      where: { occasion: name, deletedAt: null },
+      where: { deletedAt: null, status: "POSTED", groupId: { in: viewerGroupIds } },
       include: { group: true, payments: { include: { person: true } } },
       orderBy: { date: "desc" },
     }),
     getHomeCurrency(),
     getExchangeRates(),
-    prisma.expense.findMany({
-      where: {
-        deletedAt: null,
-        status: "POSTED",
-        OR: [{ occasion: null }, { occasion: { not: name } }],
-      },
-      include: { group: true },
-      orderBy: { date: "desc" },
-      take: 100,
-    }),
   ]);
+
+  // occasion is encrypted with a random IV, so exact-match filtering happens here in JS
+  // after decrypting, rather than as a DB-level `where` clause -- see src/lib/occasions.ts.
+  const decrypted = allExpenses.map((e) => ({
+    ...decryptExpense(e),
+    group: e.group,
+    payments: e.payments.map((p) => ({ ...decryptPayment(p, e.groupId), person: p.person })),
+  }));
+
+  const taggedExpenses = decrypted.filter((e) => e.occasion === name);
+  const candidateExpenses = decrypted.filter((e) => e.occasion !== name).slice(0, 100);
 
   if (taggedExpenses.length === 0) redirect("/occasions");
 
   const total = taggedExpenses.reduce(
-    (sum, e) => sum.plus(toHome(new Decimal(e.amount.toString()), e.currency, homeCurrency, rates)),
+    (sum, e) => sum.plus(toHome(new Decimal(e.amount), e.currency, homeCurrency, rates)),
     new Decimal(0),
   );
 
@@ -54,10 +58,10 @@ export default async function OccasionDetailPage({ params }: { params: Promise<{
           candidates={candidateExpenses.map((e) => ({
             id: e.id,
             description: e.description,
-            amount: e.amount.toString(),
+            amount: e.amount,
             currency: e.currency,
             date: e.date.toISOString(),
-            groupName: e.group?.name ?? null,
+            groupName: e.group.isDirect ? null : e.group.name,
             occasion: e.occasion,
           }))}
         />
@@ -68,10 +72,10 @@ export default async function OccasionDetailPage({ params }: { params: Promise<{
           items={taggedExpenses.map((e) => ({
             id: e.id,
             description: e.description,
-            amount: e.amount.toString(),
+            amount: e.amount,
             currency: e.currency,
             date: e.date.toISOString(),
-            groupName: e.group?.name ?? null,
+            groupName: e.group.isDirect ? null : e.group.name,
             payerNames: e.payments.map((p) => p.person.name),
           }))}
         />

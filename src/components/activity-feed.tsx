@@ -64,7 +64,7 @@ function ExpenseRow({
           <div className="truncate font-medium">{expense.description}</div>
           <div className="text-xs text-muted-foreground">
             {format(expense.date, "MMM d, yyyy")}
-            {expense.group ? ` · ${expense.group.name}` : ""}
+            {!expense.group.isDirect ? ` · ${expense.group.name}` : ""}
           </div>
         </div>
         <div className="text-right text-sm">

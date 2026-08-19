@@ -20,6 +20,7 @@ export default async function GroupsPage({
       where: {
         members: { some: { personId: user.id } },
         archivedAt: isArchivedView ? { not: null } : null,
+        isDirect: false,
       },
       include: { members: { include: { person: true } } },
       orderBy: { createdAt: "desc" },

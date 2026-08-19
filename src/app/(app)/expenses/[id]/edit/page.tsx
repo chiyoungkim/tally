@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
+import { isGroupMember, getViewerGroupIds } from "@/lib/group-access";
+import { decryptExpense, decryptPayment, decryptSplit, decryptItem } from "@/lib/encrypted-fields";
 import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
 import { listOccasionNames } from "@/lib/occasions";
@@ -16,54 +18,63 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
       payments: true,
       splits: true,
       items: { include: { assignments: true } },
+      group: true,
     },
   });
   if (!expense || expense.deletedAt) notFound();
+  if (!(await isGroupMember(expense.groupId, user.id))) notFound();
 
+  const decrypted = decryptExpense(expense);
+  const decryptedPayments = expense.payments.map((p) => decryptPayment(p, expense.groupId));
+  const decryptedSplits = expense.splits.map((s) => decryptSplit(s, expense.groupId));
+  const decryptedItems = expense.items.map((item) => ({
+    ...decryptItem(item, expense.groupId),
+    assignments: item.assignments,
+  }));
+
+  const viewerGroupIds = await getViewerGroupIds(user.id);
   const [people, groups, homeCurrency, occasionSuggestions] = await Promise.all([
     prisma.person.findMany({ where: { id: { not: user.id } }, orderBy: { name: "asc" } }),
     prisma.group.findMany({
-      where: { members: { some: { personId: user.id } }, archivedAt: null },
+      where: { members: { some: { personId: user.id } }, archivedAt: null, isDirect: false },
       include: { members: true },
       orderBy: { createdAt: "desc" },
     }),
     getHomeCurrency(),
-    listOccasionNames(),
+    listOccasionNames(viewerGroupIds),
   ]);
 
   const initialExpense: ExpenseFormInitial = {
-    expenseId: expense.id,
-    description: expense.description,
-    amount: expense.amount.toString(),
-    currency: expense.currency,
-    date: expense.date.toISOString().slice(0, 10),
-    category: expense.category,
-    groupId: expense.groupId,
-    participantIds: expense.splits.map((s) => s.personId),
-    payers: expense.payments.map((p) => ({ personId: p.personId, amount: p.amount.toString() })),
-    splitType: expense.splitType,
+    expenseId: decrypted.id,
+    description: decrypted.description,
+    amount: decrypted.amount,
+    currency: decrypted.currency,
+    date: decrypted.date.toISOString().slice(0, 10),
+    category: decrypted.category,
+    groupId: expense.group.isDirect ? null : decrypted.groupId,
+    participantIds: decryptedSplits.map((s) => s.personId),
+    payers: decryptedPayments.map((p) => ({ personId: p.personId, amount: p.amount })),
+    splitType: decrypted.splitType,
     exactAmounts:
-      expense.splitType === "EXACT"
-        ? Object.fromEntries(expense.splits.map((s) => [s.personId, s.amount.toString()]))
-        : {},
+      decrypted.splitType === "EXACT" ? Object.fromEntries(decryptedSplits.map((s) => [s.personId, s.amount])) : {},
     percentages:
-      expense.splitType === "PERCENTAGE"
-        ? Object.fromEntries(expense.splits.map((s) => [s.personId, s.shareValue?.toString() ?? "0"]))
+      decrypted.splitType === "PERCENTAGE"
+        ? Object.fromEntries(decryptedSplits.map((s) => [s.personId, s.shareValue ?? "0"]))
         : {},
     shares:
-      expense.splitType === "SHARES"
-        ? Object.fromEntries(expense.splits.map((s) => [s.personId, s.shareValue?.toString() ?? "0"]))
+      decrypted.splitType === "SHARES"
+        ? Object.fromEntries(decryptedSplits.map((s) => [s.personId, s.shareValue ?? "0"]))
         : {},
-    items: expense.items.map((item) => ({
+    items: decryptedItems.map((item) => ({
       description: item.description,
-      amount: item.amount.toString(),
+      amount: item.amount,
       assignedPersonIds: item.assignments.map((a) => a.personId),
     })),
-    taxAmount: expense.taxAmount?.toString() ?? "",
-    tipAmount: expense.tipAmount?.toString() ?? "",
-    notes: expense.notes ?? "",
-    receiptUrl: expense.receiptUrl ?? undefined,
-    occasion: expense.occasion ?? "",
+    taxAmount: decrypted.taxAmount ?? "",
+    tipAmount: decrypted.tipAmount ?? "",
+    notes: decrypted.notes ?? "",
+    receiptUrl: decrypted.receiptUrl ?? undefined,
+    occasion: decrypted.occasion ?? "",
   };
 
   return (
