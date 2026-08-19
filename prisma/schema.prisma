@@ -85,6 +85,8 @@ model Person {
   image         String?
   isGhost       Boolean   @default(false)
   role          Role      @default(MEMBER)
+  venmoHandle   String? // for the Settle Up deep link -- not a payment credential, just a public @username
+  paypalHandle  String? // paypal.me/<handle>
   createdAt     DateTime  @default(now())
   archivedAt    DateTime? // hidden from active pickers but keeps all history intact
 
@@ -198,6 +200,11 @@ model Expense {
   category  Category      @default(OTHER)
   splitType SplitType     @default(EQUAL)
   status    ExpenseStatus @default(POSTED)
+
+  // true while a receipt-first quick-add expense is waiting on the AI scan to fill in the real
+  // amount; the expense is fully visible (status stays POSTED) but shows "Processing..." in place
+  // of the amount. Cleared by finalizeReceiptScanAction, or by any manual edit taking over first.
+  pendingReceiptScan Boolean @default(false)
 
   // Encrypted (AES-256-GCM, per-group key). description/amount required; the rest optional.
   descriptionEnc String

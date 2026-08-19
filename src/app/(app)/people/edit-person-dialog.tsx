@@ -21,6 +21,8 @@ type Person = {
   isGhost: boolean;
   hasPassword: boolean;
   role: "ADMIN" | "MEMBER";
+  venmoHandle: string | null;
+  paypalHandle: string | null;
 };
 
 export function EditPersonDialog({
@@ -93,6 +95,15 @@ export function EditPersonDialog({
               </div>
             </>
           )}
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="edit-venmoHandle">Venmo username</Label>
+            <Input id="edit-venmoHandle" name="venmoHandle" defaultValue={person.venmoHandle ?? ""} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="edit-paypalHandle">PayPal.me username</Label>
+            <Input id="edit-paypalHandle" name="paypalHandle" defaultValue={person.paypalHandle ?? ""} />
+          </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 

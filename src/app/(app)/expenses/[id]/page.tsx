@@ -96,32 +96,40 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         </div>
       </div>
 
-      <p className="mt-4 text-3xl font-semibold">{formatMoney(expenseView.amount.toString(), expenseView.currency)}</p>
+      {expenseView.pendingReceiptScan ? (
+        <p className="mt-4 text-3xl font-semibold text-muted-foreground italic">Processing…</p>
+      ) : (
+        <p className="mt-4 text-3xl font-semibold">{formatMoney(expenseView.amount.toString(), expenseView.currency)}</p>
+      )}
 
-      <div className="mt-6 grid grid-cols-2 gap-6">
-        <div>
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Paid by</h2>
-          <div className="flex flex-col gap-1 text-sm">
-            {expenseView.payments.map((p) => (
-              <div key={p.id} className="flex justify-between">
-                <span>{p.person.name}</span>
-                <span>{formatMoney(p.amount.toString(), expenseView.currency)}</span>
-              </div>
-            ))}
+      {expenseView.pendingReceiptScan ? (
+        <p className="mt-6 text-sm text-muted-foreground">Still reading your receipt…</p>
+      ) : (
+        <div className="mt-6 grid grid-cols-2 gap-6">
+          <div>
+            <h2 className="mb-2 text-sm font-medium text-muted-foreground">Paid by</h2>
+            <div className="flex flex-col gap-1 text-sm">
+              {expenseView.payments.map((p) => (
+                <div key={p.id} className="flex justify-between">
+                  <span>{p.person.name}</span>
+                  <span>{formatMoney(p.amount.toString(), expenseView.currency)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h2 className="mb-2 text-sm font-medium text-muted-foreground">Split</h2>
+            <div className="flex flex-col gap-1 text-sm">
+              {expenseView.splits.map((s) => (
+                <div key={s.id} className="flex justify-between">
+                  <span>{s.person.name}</span>
+                  <span>{formatMoney(s.amount.toString(), expenseView.currency)}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-        <div>
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Split</h2>
-          <div className="flex flex-col gap-1 text-sm">
-            {expenseView.splits.map((s) => (
-              <div key={s.id} className="flex justify-between">
-                <span>{s.person.name}</span>
-                <span>{formatMoney(s.amount.toString(), expenseView.currency)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      )}
 
       {expenseView.items.length > 0 && (
         <div className="mt-6">

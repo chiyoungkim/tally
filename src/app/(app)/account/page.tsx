@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { ProfileForm } from "./profile-form";
 import { PasswordForm } from "./password-form";
+import { PaymentHandlesForm } from "./payment-handles-form";
 
 export default async function AccountPage() {
   const user = await requireUser();
@@ -17,6 +18,14 @@ export default async function AccountPage() {
       <div className="mt-6">
         <h2 className="mb-2 text-sm font-medium text-muted-foreground">Profile</h2>
         <ProfileForm currentName={person.name} currentEmail={person.email ?? ""} />
+      </div>
+
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Payment handles</h2>
+        <PaymentHandlesForm
+          currentVenmoHandle={person.venmoHandle ?? ""}
+          currentPaypalHandle={person.paypalHandle ?? ""}
+        />
       </div>
 
       <div className="mt-8">

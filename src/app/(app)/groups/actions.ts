@@ -40,6 +40,29 @@ export async function createGroupAction(
   revalidatePath("/groups");
 }
 
+/**
+ * Creation-time-only duplicate check, not a persisted key: two different named groups can
+ * legitimately share the exact same members (e.g. "Household" and "Vegas Trip 2026" with the
+ * same three roommates), so this surfaces a match for the user to confirm rather than silently
+ * merging like getOrCreateDirectGroup does for 2-person implicit tabs.
+ */
+export async function findDuplicateGroupAction(memberIds: string[]): Promise<{ id: string; name: string } | null> {
+  const user = await requireUser();
+  const targetIds = new Set([user.id, ...memberIds]);
+
+  const candidates = await prisma.group.findMany({
+    where: { isDirect: false, archivedAt: null, members: { some: { personId: user.id } } },
+    select: { id: true, name: true, members: { select: { personId: true } } },
+  });
+
+  const match = candidates.find((g) => {
+    const memberSet = g.members.map((m) => m.personId);
+    return memberSet.length === targetIds.size && memberSet.every((id) => targetIds.has(id));
+  });
+
+  return match ? { id: match.id, name: match.name } : null;
+}
+
 export async function setGroupArchivedAction(groupId: string, archived: boolean): Promise<void> {
   const user = await requireUser();
 

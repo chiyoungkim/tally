@@ -38,6 +38,8 @@ export default async function SettlePage({
             amount={defaultAmount}
             currency={homeCurrency}
             returnTo={`/people/${person.id}`}
+            toVenmoHandle={toPersonId === person.id ? person.venmoHandle : undefined}
+            toPaypalHandle={toPersonId === person.id ? person.paypalHandle : undefined}
           />
         </div>
       </div>
@@ -67,6 +69,8 @@ export default async function SettlePage({
             currency={homeCurrency}
             groupId={groupId}
             returnTo={`/groups/${groupId}`}
+            toVenmoHandle={toPerson.venmoHandle}
+            toPaypalHandle={toPerson.paypalHandle}
           />
         </div>
       </div>

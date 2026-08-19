@@ -46,6 +46,35 @@ export async function updateProfileAction(
   return undefined;
 }
 
+const paymentHandlesSchema = z.object({
+  venmoHandle: z.string().trim().max(50).optional(),
+  paypalHandle: z.string().trim().max(50).optional(),
+});
+
+/** Not gated by current-password re-auth like updateProfileAction -- these are public payment
+ * handles for the Settle Up deep link, not sensitive enough to warrant it. */
+export async function updatePaymentHandlesAction(
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
+  const user = await requireUser();
+
+  const parsed = paymentHandlesSchema.safeParse({
+    venmoHandle: formData.get("venmoHandle") || undefined,
+    paypalHandle: formData.get("paypalHandle") || undefined,
+  });
+  if (!parsed.success) return parsed.error.issues[0]?.message ?? "Invalid input";
+
+  const venmoHandle = parsed.data.venmoHandle?.replace(/^@/, "") || null;
+  const paypalHandle = parsed.data.paypalHandle || null;
+
+  await prisma.person.update({ where: { id: user.id }, data: { venmoHandle, paypalHandle } });
+  await recordAudit("PERSON", user.id, "UPDATE", user.id, { venmoHandle, paypalHandle });
+
+  revalidatePath("/account");
+  return undefined;
+}
+
 const passwordSchema = z
   .object({
     currentPassword: z.string().min(1, "Enter your current password"),

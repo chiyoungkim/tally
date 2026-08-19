@@ -22,6 +22,8 @@ type Person = {
   hasPassword: boolean;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
+  venmoHandle: string | null;
+  paypalHandle: string | null;
 };
 
 export function PersonSettingsMenu({

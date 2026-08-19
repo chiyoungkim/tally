@@ -20,6 +20,8 @@ type PersonRow = {
   hasPassword: boolean;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
+  venmoHandle: string | null;
+  paypalHandle: string | null;
   netAmount: number; // positive = they owe you, negative = you owe them, 0 = settled
 };
 

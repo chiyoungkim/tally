@@ -68,12 +68,18 @@ function ExpenseRow({
           </div>
         </div>
         <div className="text-right text-sm">
-          <div className="text-muted-foreground">{formatMoney(expense.amount.toString(), expense.currency)}</div>
-          {viewerNet !== 0 && (
-            <div className={viewerNet > 0 ? "text-emerald-600" : "text-red-600"}>
-              {viewerNet > 0 ? "+" : ""}
-              {formatMoney(viewerNet, expense.currency)}
-            </div>
+          {expense.pendingReceiptScan ? (
+            <div className="text-muted-foreground italic">Processing…</div>
+          ) : (
+            <>
+              <div className="text-muted-foreground">{formatMoney(expense.amount.toString(), expense.currency)}</div>
+              {viewerNet !== 0 && (
+                <div className={viewerNet > 0 ? "text-emerald-600" : "text-red-600"}>
+                  {viewerNet > 0 ? "+" : ""}
+                  {formatMoney(viewerNet, expense.currency)}
+                </div>
+              )}
+            </>
           )}
         </div>
       </Link>

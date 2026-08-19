@@ -52,6 +52,8 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
               hasPassword: Boolean(person.passwordHash),
               archivedAt: person.archivedAt?.toISOString() ?? null,
               role: person.role,
+              venmoHandle: person.venmoHandle,
+              paypalHandle: person.paypalHandle,
             }}
             navigateOnDelete="/people"
           />

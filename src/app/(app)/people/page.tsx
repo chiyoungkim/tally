@@ -23,6 +23,8 @@ export default async function PeoplePage() {
     hasPassword: Boolean(person.passwordHash),
     archivedAt: person.archivedAt?.toISOString() ?? null,
     role: person.role,
+    venmoHandle: person.venmoHandle,
+    paypalHandle: person.paypalHandle,
     netAmount: balanceByPersonId.get(person.id)?.toNumber() ?? 0,
   }));
 

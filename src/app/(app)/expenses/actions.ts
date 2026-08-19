@@ -166,6 +166,9 @@ export async function saveExpenseAction(
     category: payload.category as Category,
     splitType: payload.splitType as SplitType,
     groupId,
+    // A manual edit takes over from any in-flight receipt scan -- if this expense was pending,
+    // stop the eventual scan result from overwriting what the user just set.
+    pendingReceiptScan: false,
     ...encryptExpenseFields(groupId, {
       description: payload.description,
       amount: amount.toString(),

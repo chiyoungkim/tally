@@ -10,11 +10,52 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PersonAvatar } from "@/components/person-avatar";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { CATEGORIES, CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { guessCategory } from "@/lib/auto-category";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Camera, Loader2, Check } from "lucide-react";
 import type { Category } from "@prisma/client";
+import { finalizeReceiptScanAction } from "./receipt-actions";
+import type { ScannedReceipt } from "@/lib/receipt-scan";
+
+const ACCEPTED_RECEIPT_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Fired right before the post-submit redirect. Not a closure over component state or lifecycle --
+ * takes plain arguments so it keeps running (fetch + server action) even after the component that
+ * kicked it off has unmounted from the `router.push` navigation.
+ */
+async function scanAndFinalizeReceipt(expenseId: string, imageBase64: string, mediaType: string) {
+  let scan: ScannedReceipt | null = null;
+  try {
+    const res = await fetch("/api/receipt-scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64, mediaType }),
+    });
+    if (res.ok) scan = (await res.json()) as ScannedReceipt;
+  } catch {
+    scan = null;
+  }
+  try {
+    await finalizeReceiptScanAction(expenseId, scan);
+  } catch {
+    // best effort -- the expense just stays pending; user can fix the amount manually
+  }
+}
 
 type Target = { type: "person" | "group"; id: string; name: string };
 type Group = {
@@ -38,11 +79,15 @@ export function QuickAddForm({
   people,
   groups,
   initialTarget,
+  blobConfigured = false,
+  scanConfigured = false,
 }: {
   currentUserId: string;
   people: { id: string; name: string }[];
   groups: Group[];
   initialTarget: Target | null;
+  blobConfigured?: boolean;
+  scanConfigured?: boolean;
 }) {
   const router = useRouter();
   const [target, setTarget] = useState<Target | null>(initialTarget);
@@ -52,6 +97,19 @@ export function QuickAddForm({
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const [splitExpanded, setSplitExpanded] = useState(false);
+  const [includeExpanded, setIncludeExpanded] = useState(false);
+  const receiptModeAvailable = blobConfigured && scanConfigured;
+  const [mode, setMode] = useState<"amount" | "receipt">("amount");
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receipt, setReceipt] = useState<{ base64: string; mediaType: string; url: string; name: string } | null>(
+    null,
+  );
+  // Lazy initializer: `selectTarget` (which normally seeds this) is only called when picking a
+  // target from the in-page list -- when arriving with a group already pre-selected via
+  // `initialTarget` (e.g. from /add?group=X), nothing else seeds it, so it must be computed here.
+  const [includedIds, setIncludedIds] = useState<string[]>(() =>
+    initialTarget?.type === "group" ? (groups.find((g) => g.id === initialTarget.id)?.memberIds ?? []) : [],
+  );
 
   const group = target?.type === "group" ? groups.find((g) => g.id === target.id) : undefined;
 
@@ -63,11 +121,10 @@ export function QuickAddForm({
   const participants = useMemo(() => {
     if (!target) return [];
     if (target.type === "group") {
-      const ids = group?.memberIds ?? [];
-      return allPeople.filter((p) => ids.includes(p.id));
+      return allPeople.filter((p) => includedIds.includes(p.id));
     }
     return allPeople.filter((p) => p.id === currentUserId || p.id === target.id);
-  }, [target, group, allPeople, currentUserId]);
+  }, [target, allPeople, includedIds, currentUserId]);
 
   function selectTarget(t: Target) {
     setTarget(t);
@@ -75,12 +132,55 @@ export function QuickAddForm({
     setSplitType(g?.defaultSplitType ?? "EQUAL");
     setSplitValues(g?.defaultSplitValues ?? {});
     setSplitExpanded(false);
+    setIncludedIds(g?.memberIds ?? []);
+    setIncludeExpanded(false);
+  }
+
+  function toggleIncluded(id: string) {
+    setIncludedIds((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+  }
+
+  function changeMode(next: "amount" | "receipt") {
+    setMode(next);
+    // Exact-amount splits need a known total, which receipt mode doesn't have yet.
+    if (next === "receipt" && splitType === "EXACT") setSplitType("EQUAL");
+  }
+
+  async function handleReceiptFile(file: File) {
+    if (!ACCEPTED_RECEIPT_TYPES.includes(file.type)) {
+      setError("Please choose a JPEG, PNG, GIF, or WebP photo.");
+      return;
+    }
+    setError(undefined);
+    setUploadingReceipt(true);
+    try {
+      const base64 = await fileToBase64(file);
+      const res = await fetch(`/api/receipt-upload?filename=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Couldn't upload that receipt");
+        return;
+      }
+      setReceipt({ base64, mediaType: file.type, url: data.url, name: file.name });
+    } catch {
+      setError("Couldn't upload that receipt. Check your connection and try again.");
+    } finally {
+      setUploadingReceipt(false);
+    }
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!target) return;
     setError(undefined);
+
+    if (participants.length === 0) {
+      setError("Include at least one person");
+      return;
+    }
 
     if (splitType === "EXACT") {
       const total = participants.reduce((s, p) => s + Number(splitValues[p.id] ?? 0), 0);
@@ -97,8 +197,49 @@ export function QuickAddForm({
       }
     }
 
-    setPending(true);
+    const returnTo = target.type === "group" ? `/groups/${target.id}` : `/people/${target.id}`;
     const form = new FormData(e.currentTarget);
+
+    if (mode === "receipt") {
+      if (!receipt) {
+        setError("Upload a receipt photo first");
+        return;
+      }
+      setPending(true);
+      const payload = {
+        description: String(form.get("description")),
+        targetType: target.type,
+        targetId: target.id,
+        category,
+        splitType,
+        splitValues: splitType === "EQUAL" ? undefined : splitValues,
+        participantIds: target.type === "group" ? includedIds : undefined,
+        receiptUrl: receipt.url,
+        pendingReceiptScan: true,
+      };
+      try {
+        const res = await fetch("/api/expenses/quick-add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error ?? "Something went wrong");
+          setPending(false);
+          return;
+        }
+        if (data.expenseId) void scanAndFinalizeReceipt(data.expenseId, receipt.base64, receipt.mediaType);
+        router.push(returnTo);
+        router.refresh();
+      } catch {
+        setError("Couldn't upload right now — check your connection and try again.");
+        setPending(false);
+      }
+      return;
+    }
+
+    setPending(true);
     const payload = {
       amount: String(form.get("amount")),
       description: String(form.get("description")),
@@ -107,9 +248,8 @@ export function QuickAddForm({
       category,
       splitType,
       splitValues: splitType === "EQUAL" ? undefined : splitValues,
+      participantIds: target.type === "group" ? includedIds : undefined,
     };
-
-    const returnTo = target.type === "group" ? `/groups/${target.id}` : `/people/${target.id}`;
 
     if (!navigator.onLine) {
       await queueExpense(payload);
@@ -210,26 +350,81 @@ export function QuickAddForm({
 
       <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5">
         <div>
-          <Label htmlFor="amount" className="sr-only">
-            Amount
-          </Label>
-          <div className="flex items-center gap-2 border-b pb-2">
-            <span className="text-3xl text-muted-foreground">$</span>
-            <Input
-              id="amount"
-              name="amount"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              placeholder="0.00"
-              required
-              autoFocus
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="border-none px-0 text-3xl font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent"
-            />
-          </div>
+          {receiptModeAvailable && (
+            <Tabs value={mode} onValueChange={(v) => v && changeMode(v as "amount" | "receipt")} className="mb-3">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="amount">Enter amount</TabsTrigger>
+                <TabsTrigger value="receipt">Upload receipt</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )}
+
+          {mode === "amount" || !receiptModeAvailable ? (
+            <>
+              <Label htmlFor="amount" className="sr-only">
+                Amount
+              </Label>
+              <div className="flex items-center gap-2 border-b pb-2">
+                <span className="text-3xl text-muted-foreground">$</span>
+                <Input
+                  id="amount"
+                  name="amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="0.00"
+                  required
+                  autoFocus
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="border-none px-0 text-3xl font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <input
+                id="receipt-file"
+                type="file"
+                accept={ACCEPTED_RECEIPT_TYPES.join(",")}
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleReceiptFile(file);
+                }}
+              />
+              <label
+                htmlFor="receipt-file"
+                className={cn(
+                  "flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed p-4 text-sm transition-colors hover:bg-muted/50",
+                  receipt && "border-solid",
+                )}
+              >
+                {uploadingReceipt ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    <span className="text-muted-foreground">Uploading...</span>
+                  </>
+                ) : receipt ? (
+                  <>
+                    <Check className="size-4 text-emerald-600" />
+                    <span className="font-medium">{receipt.name}</span>
+                    <span className="text-muted-foreground">— tap to replace</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="size-4 text-muted-foreground" />
+                    <span className="text-muted-foreground">Take or choose a photo</span>
+                  </>
+                )}
+              </label>
+              <p className="text-xs text-muted-foreground">
+                The amount will fill in automatically once we&apos;ve read the receipt.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -275,6 +470,41 @@ export function QuickAddForm({
           </div>
         </div>
 
+        {target.type === "group" && (
+          <div className="flex flex-col gap-2 rounded-md border p-3">
+            <button
+              type="button"
+              onClick={() => setIncludeExpanded((v) => !v)}
+              className="flex items-center justify-between text-sm"
+            >
+              <span className="text-muted-foreground">
+                Included:{" "}
+                <span className="font-medium text-foreground">
+                  {includedIds.length === (group?.memberIds.length ?? 0)
+                    ? `everyone (${includedIds.length})`
+                    : `${includedIds.length} of ${group?.memberIds.length ?? 0} people`}
+                </span>
+              </span>
+              <ChevronDown
+                className={cn("size-4 text-muted-foreground transition-transform", includeExpanded && "rotate-180")}
+              />
+            </button>
+
+            {includeExpanded && (
+              <div className="mt-1 flex flex-wrap gap-3">
+                {allPeople
+                  .filter((p) => group?.memberIds.includes(p.id))
+                  .map((p) => (
+                    <label key={p.id} className="flex items-center gap-1.5 text-sm">
+                      <Checkbox checked={includedIds.includes(p.id)} onCheckedChange={() => toggleIncluded(p.id)} />
+                      {p.name}
+                    </label>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-col gap-2 rounded-md border p-3">
           <button
             type="button"
@@ -295,9 +525,9 @@ export function QuickAddForm({
             </p>
           ) : (
             <Tabs value={splitType} onValueChange={(v) => v && setSplitType(v as SplitType)} className="mt-1">
-              <TabsList className="grid w-full grid-cols-4">
+              <TabsList className={cn("grid w-full", mode === "receipt" ? "grid-cols-3" : "grid-cols-4")}>
                 <TabsTrigger value="EQUAL">Equal</TabsTrigger>
-                <TabsTrigger value="EXACT">Exact</TabsTrigger>
+                {mode !== "receipt" && <TabsTrigger value="EXACT">Exact</TabsTrigger>}
                 <TabsTrigger value="PERCENTAGE">%</TabsTrigger>
                 <TabsTrigger value="SHARES">Shares</TabsTrigger>
               </TabsList>
@@ -308,21 +538,23 @@ export function QuickAddForm({
                 </p>
               </TabsContent>
 
-              <TabsContent value="EXACT" className="mt-2 flex flex-col gap-2">
-                {participants.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-2">
-                    <span className="text-sm">{p.name}</span>
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      className="w-24"
-                      value={splitValues[p.id] ?? ""}
-                      onChange={(e) => setSplitValues((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                    />
-                  </div>
-                ))}
-              </TabsContent>
+              {mode !== "receipt" && (
+                <TabsContent value="EXACT" className="mt-2 flex flex-col gap-2">
+                  {participants.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2">
+                      <span className="text-sm">{p.name}</span>
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        className="w-24"
+                        value={splitValues[p.id] ?? ""}
+                        onChange={(e) => setSplitValues((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                      />
+                    </div>
+                  ))}
+                </TabsContent>
+              )}
 
               <TabsContent value="PERCENTAGE" className="mt-2 flex flex-col gap-2">
                 {participants.map((p) => (
@@ -370,7 +602,7 @@ export function QuickAddForm({
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending || uploadingReceipt}>
           {pending ? "Adding..." : "Add expense"}
         </Button>
       </form>

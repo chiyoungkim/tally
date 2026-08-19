@@ -13,6 +13,7 @@ export type QueuedExpense = {
   category: string;
   splitType?: "EQUAL" | "EXACT" | "PERCENTAGE" | "SHARES";
   splitValues?: Record<string, string>;
+  participantIds?: string[];
   queuedAt: string;
 };
 
@@ -84,6 +85,7 @@ export async function syncQueuedExpenses(): Promise<{ synced: number; failed: nu
           category: entry.category,
           splitType: entry.splitType,
           splitValues: entry.splitValues,
+          participantIds: entry.participantIds,
         }),
       });
       if (res.ok) {

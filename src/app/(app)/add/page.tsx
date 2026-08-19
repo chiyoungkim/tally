@@ -37,6 +37,8 @@ export default async function AddExpensePage({
       people={pickablePeople.map((p) => ({ id: p.id, name: p.name }))}
       groups={groups.map(mapGroupForForm)}
       initialTarget={initialTarget}
+      blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
+      scanConfigured={Boolean(process.env.ANTHROPIC_API_KEY)}
     />
   );
 }

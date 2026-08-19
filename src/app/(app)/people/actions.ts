@@ -69,6 +69,8 @@ const updatePersonSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER"]),
   email: z.email().optional().or(z.literal("")),
   password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
+  venmoHandle: z.string().trim().max(50).optional(),
+  paypalHandle: z.string().trim().max(50).optional(),
 });
 
 export async function updatePersonAction(
@@ -85,13 +87,15 @@ export async function updatePersonAction(
     role: formData.get("role"),
     email: formData.get("email") ?? "",
     password: formData.get("password") ?? "",
+    venmoHandle: formData.get("venmoHandle") || undefined,
+    paypalHandle: formData.get("paypalHandle") || undefined,
   });
 
   if (!parsed.success) {
     return parsed.error.issues[0]?.message ?? "Invalid input";
   }
 
-  const { personId, name, email, password, role } = parsed.data;
+  const { personId, name, email, password, role, venmoHandle, paypalHandle } = parsed.data;
 
   const existing = await prisma.person.findUnique({ where: { id: personId } });
   if (!existing) return "Person not found";
@@ -118,6 +122,8 @@ export async function updatePersonAction(
       role,
       email: isGhost ? null : email || null,
       passwordHash: isGhost ? null : password ? await bcrypt.hash(password, 12) : existing.passwordHash,
+      venmoHandle: venmoHandle?.replace(/^@/, "") || null,
+      paypalHandle: paypalHandle || null,
     },
   });
 

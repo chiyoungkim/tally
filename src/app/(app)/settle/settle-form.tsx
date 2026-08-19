@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { settleAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,8 @@ export function SettleForm({
   note,
   groupId,
   returnTo,
+  toVenmoHandle,
+  toPaypalHandle,
 }: {
   settlementId?: string;
   fromPersonId: string;
@@ -42,8 +44,19 @@ export function SettleForm({
   note?: string;
   groupId?: string;
   returnTo: string;
+  toVenmoHandle?: string | null;
+  toPaypalHandle?: string | null;
 }) {
   const [error, formAction, pending] = useActionState(settleAction, undefined);
+  const [amountValue, setAmountValue] = useState(amount);
+
+  // Only the viewer paying someone else gets a deep link -- doesn't make sense otherwise
+  // (they're either receiving the payment, or just recording a debt between two other people).
+  const showPayLink = fromName === "You" && Number(amountValue) > 0 && (toVenmoHandle || toPaypalHandle);
+  const venmoUrl =
+    toVenmoHandle &&
+    `https://venmo.com/${toVenmoHandle}?txn=pay&amount=${encodeURIComponent(amountValue)}&note=${encodeURIComponent(note ?? "Tally settle up")}`;
+  const paypalUrl = toPaypalHandle && `https://paypal.me/${toPaypalHandle}/${encodeURIComponent(amountValue)}`;
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -67,11 +80,42 @@ export function SettleForm({
           inputMode="decimal"
           step="0.01"
           min="0.01"
-          defaultValue={amount}
+          value={amountValue}
+          onChange={(e) => setAmountValue(e.target.value)}
           required
           autoFocus
         />
       </div>
+
+      {showPayLink && (
+        <div className="flex flex-col gap-2 rounded-md border p-3">
+          <p className="text-xs text-muted-foreground">
+            Pay {toName} directly, then record it below once it&apos;s sent.
+          </p>
+          <div className="flex gap-2">
+            {venmoUrl && (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<a href={venmoUrl} target="_blank" rel="noopener noreferrer" />}
+              >
+                Pay with Venmo
+              </Button>
+            )}
+            {paypalUrl && (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<a href={paypalUrl} target="_blank" rel="noopener noreferrer" />}
+              >
+                Pay with PayPal
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
         <Label>Method</Label>
