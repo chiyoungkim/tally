@@ -4,7 +4,7 @@ import type { ActivityItem } from "@/lib/activity";
 import { formatMoney } from "@/lib/money";
 import { CATEGORY_ICONS, CATEGORY_COLORS } from "@/lib/categories";
 import { cn } from "@/lib/utils";
-import { HandCoins } from "lucide-react";
+import { HandCoins, AlertTriangle } from "lucide-react";
 import { ActivityRowMenu } from "@/components/activity-row-menu";
 
 export function ActivityFeed({
@@ -70,6 +70,11 @@ function ExpenseRow({
         <div className="text-right text-sm">
           {expense.pendingReceiptScan ? (
             <div className="text-muted-foreground italic">Processing…</div>
+          ) : expense.receiptScanFailed ? (
+            <div className="flex items-center gap-1 text-amber-600">
+              <AlertTriangle className="size-3.5" />
+              Scan failed
+            </div>
           ) : (
             <>
               <div className="text-muted-foreground">{formatMoney(expense.amount.toString(), expense.currency)}</div>
