@@ -205,6 +205,10 @@ model Expense {
   // amount; the expense is fully visible (status stays POSTED) but shows "Processing..." in place
   // of the amount. Cleared by finalizeReceiptScanAction, or by any manual edit taking over first.
   pendingReceiptScan Boolean @default(false)
+  // true when the last scan attempt (initial or retry) couldn't produce a usable amount --
+  // orthogonal to pendingReceiptScan (a retry sets pending=true, failed=false again) and to
+  // ExpenseStatus, since a failed-scan expense must keep showing up in feeds/balances as $0.
+  receiptScanFailed  Boolean @default(false)
 
   // Encrypted (AES-256-GCM, per-group key). description/amount required; the rest optional.
   descriptionEnc String

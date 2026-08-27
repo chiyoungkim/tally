@@ -10,8 +10,9 @@ import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categori
 import { deleteExpenseAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { ReceiptManager } from "./receipt-manager";
 import { cn } from "@/lib/utils";
-import { Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Trash2 } from "lucide-react";
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -46,6 +47,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   };
 
   const Icon = CATEGORY_ICONS[expenseView.category];
+  const canAutoApplyScan =
+    expenseView.splitType !== "EXACT" && expenseView.splitType !== "ITEMIZED" && expenseView.payments.length === 1;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -98,13 +101,18 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
 
       {expenseView.pendingReceiptScan ? (
         <p className="mt-4 text-3xl font-semibold text-muted-foreground italic">Processing…</p>
+      ) : expenseView.receiptScanFailed ? (
+        <p className="mt-4 flex items-center gap-2 text-3xl font-semibold text-amber-600">
+          <AlertTriangle className="size-6" />
+          Scan failed
+        </p>
       ) : (
         <p className="mt-4 text-3xl font-semibold">{formatMoney(expenseView.amount.toString(), expenseView.currency)}</p>
       )}
 
       {expenseView.pendingReceiptScan ? (
         <p className="mt-6 text-sm text-muted-foreground">Still reading your receipt…</p>
-      ) : (
+      ) : expenseView.receiptScanFailed ? null : (
         <div className="mt-6 grid grid-cols-2 gap-6">
           <div>
             <h2 className="mb-2 text-sm font-medium text-muted-foreground">Paid by</h2>
@@ -162,13 +170,16 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         </div>
       )}
 
-      {expenseView.receiptUrl && (
-        <div className="mt-6">
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Receipt</h2>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={expenseView.receiptUrl} alt="Receipt" className="max-w-sm rounded-md border" />
-        </div>
-      )}
+      <ReceiptManager
+        expenseId={expenseView.id}
+        receiptUrl={expenseView.receiptUrl}
+        pendingReceiptScan={expenseView.pendingReceiptScan}
+        receiptScanFailed={expenseView.receiptScanFailed}
+        canAutoApplyScan={canAutoApplyScan}
+        blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
+        scanConfigured={Boolean(process.env.ANTHROPIC_API_KEY)}
+        editHref={`/expenses/${expenseView.id}/edit`}
+      />
 
       {expenseView.notes && (
         <div className="mt-6">
