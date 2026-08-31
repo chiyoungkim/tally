@@ -95,3 +95,42 @@ export function sumDecimals(values: Iterable<Decimal>): Decimal {
   for (const v of values) sum = sum.plus(v);
   return sum;
 }
+
+export type SplitInput =
+  | { splitType: "EQUAL"; participantIds: string[] }
+  | { splitType: "EXACT"; participantIds: string[]; exactAmounts: Record<string, string> }
+  | { splitType: "PERCENTAGE"; participantIds: string[]; percentages: Record<string, string> }
+  | { splitType: "SHARES"; participantIds: string[]; shares: Record<string, string> }
+  | { splitType: "ITEMIZED"; items: { amount: string; assignedPersonIds: string[] }[]; taxAmount?: string; tipAmount?: string };
+
+/** Validates + computes final per-person amounts for any of the 5 split types. Returns an error message on failure. */
+export function computeValidatedSplits(input: SplitInput, amount: Decimal): Map<string, Decimal> | string {
+  switch (input.splitType) {
+    case "EQUAL":
+      return equalSplit(amount, input.participantIds);
+    case "EXACT": {
+      const entries = input.participantIds.map((id) => [id, new Decimal(input.exactAmounts[id] ?? "0")] as const);
+      if (!sumDecimals(entries.map(([, v]) => v)).eq(amount)) return "Exact amounts must add up to the total";
+      return new Map(entries);
+    }
+    case "PERCENTAGE": {
+      const entries = input.participantIds.map((id) => [id, new Decimal(input.percentages[id] ?? "0")] as const);
+      if (!sumDecimals(entries.map(([, v]) => v)).eq(100)) return "Percentages must add up to 100";
+      return percentageSplit(amount, new Map(entries));
+    }
+    case "SHARES": {
+      const entries = input.participantIds.map((id) => [id, new Decimal(input.shares[id] ?? "0")] as const);
+      if (sumDecimals(entries.map(([, v]) => v)).lte(0)) return "Add at least one share";
+      return sharesSplit(amount, new Map(entries));
+    }
+    case "ITEMIZED": {
+      if (input.items.length === 0) return "Add at least one item";
+      const items = input.items.map((i) => ({ amount: new Decimal(i.amount), assignedPersonIds: i.assignedPersonIds }));
+      const itemsTotal = sumDecimals(items.map((i) => i.amount));
+      const tax = new Decimal(input.taxAmount || "0");
+      const tip = new Decimal(input.tipAmount || "0");
+      if (!itemsTotal.plus(tax).plus(tip).eq(amount)) return "Items + tax + tip must add up to the total";
+      return itemizedSplit(items, tax, tip);
+    }
+  }
+}

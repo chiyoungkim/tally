@@ -1,14 +1,29 @@
 import { addWeeks, addMonths, addYears, subDays, isBefore, isEqual } from "date-fns";
 import Decimal from "decimal.js";
 import { prisma } from "./prisma";
-import { equalSplit, sharesSplit, percentageSplit, sumDecimals } from "./split";
-import { decryptRecurring, encryptExpenseFields, encryptPaymentFields, encryptSplitFields } from "./encrypted-fields";
+import { equalSplit, sharesSplit, percentageSplit, itemizedSplit, sumDecimals } from "./split";
+import {
+  decryptRecurring,
+  encryptExpenseFields,
+  encryptPaymentFields,
+  encryptSplitFields,
+  encryptItemFields,
+} from "./encrypted-fields";
 import type { RecurrenceInterval } from "@prisma/client";
 
+export type SplitTemplateItem = { description: string; amount: string; assignedPersonIds: string[] };
+
 export type SplitTemplate = {
-  splitType: "EQUAL" | "EXACT" | "PERCENTAGE" | "SHARES";
+  splitType: "EQUAL" | "EXACT" | "PERCENTAGE" | "SHARES" | "ITEMIZED";
+  // Only meaningful when splitType === "EQUAL". Absent (old rows, or FIXED) == today's explicit-list
+  // behavior. "GROUP" means participantIds is [] and the real list is re-resolved from current, active
+  // GroupMember rows every time a draft is created (see resolveParticipantIds) -- never frozen.
+  participantMode?: "FIXED" | "GROUP";
   participantIds: string[];
-  values?: Record<string, string>;
+  values?: Record<string, string>; // EXACT/PERCENTAGE/SHARES per-person values
+  items?: SplitTemplateItem[]; // ITEMIZED only
+  taxAmount?: string; // ITEMIZED only
+  tipAmount?: string; // ITEMIZED only
 };
 
 export function advanceDate(date: Date, interval: RecurrenceInterval): Date {
@@ -22,22 +37,47 @@ export function advanceDate(date: Date, interval: RecurrenceInterval): Date {
   }
 }
 
-function computeTemplateSplits(template: SplitTemplate, amount: Decimal): Map<string, Decimal> {
+/**
+ * Resolves the real participant list at draft-creation time. Only the Equal+Group combination ever
+ * re-queries membership -- every other template uses its frozen, explicitly-chosen participantIds, at
+ * zero extra query cost. Note this only runs once, when the draft is created (leadDays before it
+ * posts) -- not re-checked again right before posting, consistent with the existing draft-then-post
+ * model (a stale draft is editable by hand before it posts, same as any other field).
+ */
+async function resolveParticipantIds(template: SplitTemplate, groupId: string): Promise<string[]> {
+  if (template.splitType === "EQUAL" && template.participantMode === "GROUP") {
+    const members = await prisma.groupMember.findMany({
+      where: { groupId, person: { archivedAt: null } },
+      select: { personId: true },
+    });
+    return members.map((m) => m.personId);
+  }
+  return template.participantIds;
+}
+
+function computeTemplateSplits(template: SplitTemplate, amount: Decimal, participantIds: string[]): Map<string, Decimal> {
   const values = template.values ?? {};
   switch (template.splitType) {
     case "EXACT":
-      return new Map(template.participantIds.map((id) => [id, new Decimal(values[id] ?? "0")]));
+      return new Map(participantIds.map((id) => [id, new Decimal(values[id] ?? "0")]));
     case "PERCENTAGE": {
-      const entries = new Map(template.participantIds.map((id) => [id, new Decimal(values[id] ?? "0")]));
+      const entries = new Map(participantIds.map((id) => [id, new Decimal(values[id] ?? "0")]));
       return percentageSplit(amount, entries);
     }
     case "SHARES": {
-      const entries = new Map(template.participantIds.map((id) => [id, new Decimal(values[id] ?? "1")]));
+      const entries = new Map(participantIds.map((id) => [id, new Decimal(values[id] ?? "1")]));
       return sharesSplit(amount, entries);
+    }
+    case "ITEMIZED": {
+      const items = (template.items ?? []).map((i) => ({
+        amount: new Decimal(i.amount),
+        assignedPersonIds: i.assignedPersonIds,
+      }));
+      return itemizedSplit(items, new Decimal(template.taxAmount ?? "0"), new Decimal(template.tipAmount ?? "0"));
     }
     case "EQUAL":
     default:
-      return equalSplit(amount, template.participantIds);
+      return equalSplit(amount, participantIds);
   }
 }
 
@@ -83,11 +123,13 @@ export async function runRecurringExpenseJob(now: Date = new Date()) {
     const decryptedTemplate = decryptRecurring(template);
     const splitTemplate = decryptedTemplate.splitTemplate as unknown as SplitTemplate;
     const amount = new Decimal(decryptedTemplate.amount);
-    const splits = computeTemplateSplits(splitTemplate, amount);
+    const groupId = template.groupId;
+    const participantIds = await resolveParticipantIds(splitTemplate, groupId);
+    const splits = computeTemplateSplits(splitTemplate, amount, participantIds);
     if (sumDecimals(splits.values()).eq(0)) continue;
 
-    const groupId = template.groupId;
     const amountStr = amount.toString();
+    const isItemized = splitTemplate.splitType === "ITEMIZED";
     await prisma.expense.create({
       data: {
         currency: template.currency,
@@ -98,7 +140,12 @@ export async function runRecurringExpenseJob(now: Date = new Date()) {
         groupId,
         recurringExpenseId: template.id,
         createdById: template.payerId,
-        ...encryptExpenseFields(groupId, { description: decryptedTemplate.description, amount: amountStr }),
+        ...encryptExpenseFields(groupId, {
+          description: decryptedTemplate.description,
+          amount: amountStr,
+          taxAmount: isItemized ? (splitTemplate.taxAmount ?? null) : null,
+          tipAmount: isItemized ? (splitTemplate.tipAmount ?? null) : null,
+        }),
         payments: {
           create: [
             {
@@ -113,6 +160,14 @@ export async function runRecurringExpenseJob(now: Date = new Date()) {
             ...encryptSplitFields(groupId, amt.toString()),
           })),
         },
+        items: isItemized
+          ? {
+              create: (splitTemplate.items ?? []).map((item) => ({
+                ...encryptItemFields(groupId, item.description, item.amount),
+                assignments: { create: item.assignedPersonIds.map((personId) => ({ personId })) },
+              })),
+            }
+          : undefined,
       },
     });
     drafted++;

@@ -106,7 +106,8 @@ export default async function RecurringPage() {
         {templatesView.map((t) => {
           const Icon = CATEGORY_ICONS[t.category];
           const rawSplit = t.splitTemplate as unknown as SplitTemplate;
-          const editSplitType = rawSplit.splitType === "EXACT" ? "EXACT" : "EQUAL";
+          const isGroupMode = rawSplit.splitType === "EQUAL" && rawSplit.participantMode === "GROUP";
+          const liveMemberIds = groupsProp.find((g) => g.id === t.groupId)?.memberIds ?? [];
           const template: RecurringTemplateInitial = {
             templateId: t.id,
             description: t.description,
@@ -114,9 +115,15 @@ export default async function RecurringPage() {
             category: t.category,
             groupId: t.group.isDirect ? null : t.groupId,
             payerId: t.payerId,
-            participantIds: rawSplit.participantIds,
-            splitType: editSplitType,
-            exactAmounts: editSplitType === "EXACT" ? (rawSplit.values ?? {}) : {},
+            participantMode: isGroupMode ? "GROUP" : "FIXED",
+            participantIds: isGroupMode ? liveMemberIds : rawSplit.participantIds,
+            splitType: rawSplit.splitType,
+            exactAmounts: rawSplit.splitType === "EXACT" ? (rawSplit.values ?? {}) : {},
+            percentages: rawSplit.splitType === "PERCENTAGE" ? (rawSplit.values ?? {}) : {},
+            shares: rawSplit.splitType === "SHARES" ? (rawSplit.values ?? {}) : {},
+            items: rawSplit.splitType === "ITEMIZED" ? (rawSplit.items ?? []) : [],
+            taxAmount: rawSplit.splitType === "ITEMIZED" ? (rawSplit.taxAmount ?? "") : "",
+            tipAmount: rawSplit.splitType === "ITEMIZED" ? (rawSplit.tipAmount ?? "") : "",
             interval: t.interval,
             nextOccurrence: t.nextOccurrence.toISOString().slice(0, 10),
             leadDays: String(t.leadDays),

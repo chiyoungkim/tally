@@ -311,7 +311,8 @@ model RecurringExpense {
   payer            Person             @relation("RecurringExpensePayer", fields: [payerId], references: [id])
   descriptionEnc   String
   amountEnc        String
-  splitTemplateEnc String // JSON.stringify(splitTemplate), encrypted -- [{ personId, value? }] interpreted per splitType
+  splitTemplateEnc String // JSON.stringify(SplitTemplate from src/lib/recurring.ts), encrypted --
+                          // { splitType, participantMode?, participantIds, values?, items?, taxAmount?, tipAmount? }
   interval         RecurrenceInterval
   dayOfPeriod      Int // day-of-month (1-31) or day-of-week (0-6)
   nextOccurrence   DateTime

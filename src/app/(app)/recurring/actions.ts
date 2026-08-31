@@ -8,7 +8,8 @@ import { requireUser } from "@/lib/session";
 import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
 import { encryptRecurringFields } from "@/lib/encrypted-fields";
-import { runRecurringExpenseJob } from "@/lib/recurring";
+import { runRecurringExpenseJob, type SplitTemplate } from "@/lib/recurring";
+import { computeValidatedSplits, type SplitInput } from "@/lib/split";
 import { CATEGORIES } from "@/lib/categories";
 import type { Category } from "@prisma/client";
 
@@ -22,13 +23,58 @@ const saveSchema = z.object({
   category: z.enum(CATEGORIES as [string, ...string[]]),
   groupId: z.string().optional(),
   payerId: z.string().min(1),
-  participantIds: z.array(z.string()).min(1, "Pick at least one person to split with"),
-  splitType: z.enum(["EQUAL", "EXACT"]),
+  participantMode: z.enum(["FIXED", "GROUP"]).default("FIXED"),
+  participantIds: z.array(z.string()),
+  splitType: z.enum(["EQUAL", "EXACT", "PERCENTAGE", "SHARES", "ITEMIZED"]),
   exactAmounts: z.record(z.string(), decimalString).optional(),
+  percentages: z.record(z.string(), decimalString).optional(),
+  shares: z.record(z.string(), decimalString).optional(),
+  items: z
+    .array(
+      z.object({
+        description: z.string().trim().min(1),
+        amount: decimalString,
+        assignedPersonIds: z.array(z.string()).min(1),
+      }),
+    )
+    .optional(),
+  taxAmount: decimalString.optional(),
+  tipAmount: decimalString.optional(),
   interval: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]),
   nextOccurrence: z.string().min(1),
   leadDays: z.coerce.number().int().min(0).max(30),
 });
+
+type Payload = z.infer<typeof saveSchema>;
+
+function buildSplitTemplate(payload: Payload): SplitTemplate {
+  if (payload.splitType === "EQUAL") {
+    return {
+      splitType: "EQUAL",
+      participantMode: payload.participantMode,
+      participantIds: payload.participantMode === "GROUP" ? [] : payload.participantIds,
+    };
+  }
+  if (payload.splitType === "ITEMIZED") {
+    return {
+      splitType: "ITEMIZED",
+      participantIds: payload.participantIds,
+      items: payload.items ?? [],
+      taxAmount: payload.taxAmount,
+      tipAmount: payload.tipAmount,
+    };
+  }
+  return {
+    splitType: payload.splitType,
+    participantIds: payload.participantIds,
+    values:
+      payload.splitType === "EXACT"
+        ? payload.exactAmounts
+        : payload.splitType === "PERCENTAGE"
+          ? payload.percentages
+          : payload.shares,
+  };
+}
 
 export async function saveRecurringExpenseAction(
   _prevState: string | undefined,
@@ -39,7 +85,7 @@ export async function saveRecurringExpenseAction(
   const raw = formData.get("payload");
   if (typeof raw !== "string") return "Missing form data";
 
-  let payload: z.infer<typeof saveSchema>;
+  let payload: Payload;
   try {
     payload = saveSchema.parse(JSON.parse(raw));
   } catch (e) {
@@ -49,12 +95,30 @@ export async function saveRecurringExpenseAction(
   const amount = new Decimal(payload.amount);
   if (amount.lte(0)) return "Amount must be greater than zero";
 
-  if (payload.splitType === "EXACT") {
-    const total = payload.participantIds.reduce(
-      (sum, id) => sum.plus(new Decimal(payload.exactAmounts?.[id] ?? "0")),
-      new Decimal(0),
-    );
-    if (!total.eq(amount)) return "Exact amounts must add up to the total";
+  const isWholeGroup = payload.splitType === "EQUAL" && payload.participantMode === "GROUP";
+  if (payload.participantMode === "GROUP" && payload.splitType !== "EQUAL") {
+    return "Whole-group participants only work with an equal split";
+  }
+  if (payload.participantMode === "GROUP" && !payload.groupId) {
+    return "Whole-group participants require selecting a group";
+  }
+  if (!isWholeGroup && payload.participantIds.length === 0) {
+    return "Pick at least one person to split with";
+  }
+
+  if (!isWholeGroup) {
+    const splitInput: SplitInput =
+      payload.splitType === "ITEMIZED"
+        ? { splitType: "ITEMIZED", items: payload.items ?? [], taxAmount: payload.taxAmount, tipAmount: payload.tipAmount }
+        : payload.splitType === "EXACT"
+          ? { splitType: "EXACT", participantIds: payload.participantIds, exactAmounts: payload.exactAmounts ?? {} }
+          : payload.splitType === "PERCENTAGE"
+            ? { splitType: "PERCENTAGE", participantIds: payload.participantIds, percentages: payload.percentages ?? {} }
+            : payload.splitType === "SHARES"
+              ? { splitType: "SHARES", participantIds: payload.participantIds, shares: payload.shares ?? {} }
+              : { splitType: "EQUAL", participantIds: payload.participantIds };
+    const result = computeValidatedSplits(splitInput, amount);
+    if (typeof result === "string") return result;
   }
 
   const dayOfPeriod =
@@ -79,11 +143,7 @@ export async function saveRecurringExpenseAction(
     groupId = await getOrCreateDirectGroup(personAId, personBId);
   }
 
-  const splitTemplate = {
-    splitType: payload.splitType,
-    participantIds: payload.participantIds,
-    values: payload.splitType === "EXACT" ? payload.exactAmounts : undefined,
-  };
+  const splitTemplate = buildSplitTemplate(payload);
 
   const data = {
     currency: payload.currency,

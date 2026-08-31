@@ -10,7 +10,7 @@ import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
 import { encryptExpenseFields, encryptPaymentFields, encryptSplitFields, encryptItemFields } from "@/lib/encrypted-fields";
 import { encryptField, decryptField } from "@/lib/crypto";
-import { equalSplit, sharesSplit, percentageSplit, itemizedSplit, sumDecimals } from "@/lib/split";
+import { computeValidatedSplits, sumDecimals } from "@/lib/split";
 import { CATEGORIES } from "@/lib/categories";
 import type { Category, SplitType } from "@prisma/client";
 
@@ -51,43 +51,27 @@ type Payload = z.infer<typeof payloadSchema>;
 function computeSplits(payload: Payload, amount: Decimal): Map<string, Decimal> | string {
   switch (payload.splitType as SplitType) {
     case "EQUAL":
-      return equalSplit(amount, payload.participantIds);
-    case "EXACT": {
-      const entries = payload.participantIds.map(
-        (id) => [id, new Decimal(payload.exactAmounts?.[id] ?? "0")] as const,
+      return computeValidatedSplits({ splitType: "EQUAL", participantIds: payload.participantIds }, amount);
+    case "EXACT":
+      return computeValidatedSplits(
+        { splitType: "EXACT", participantIds: payload.participantIds, exactAmounts: payload.exactAmounts ?? {} },
+        amount,
       );
-      const total = sumDecimals(entries.map(([, v]) => v));
-      if (!total.eq(amount)) return "Exact amounts must add up to the total";
-      return new Map(entries);
-    }
-    case "PERCENTAGE": {
-      const entries = payload.participantIds.map(
-        (id) => [id, new Decimal(payload.percentages?.[id] ?? "0")] as const,
+    case "PERCENTAGE":
+      return computeValidatedSplits(
+        { splitType: "PERCENTAGE", participantIds: payload.participantIds, percentages: payload.percentages ?? {} },
+        amount,
       );
-      const total = sumDecimals(entries.map(([, v]) => v));
-      if (!total.eq(100)) return "Percentages must add up to 100";
-      return percentageSplit(amount, new Map(entries));
-    }
-    case "SHARES": {
-      const entries = payload.participantIds.map((id) => [id, new Decimal(payload.shares?.[id] ?? "0")] as const);
-      const total = sumDecimals(entries.map(([, v]) => v));
-      if (total.lte(0)) return "Add at least one share";
-      return sharesSplit(amount, new Map(entries));
-    }
-    case "ITEMIZED": {
-      if (!payload.items || payload.items.length === 0) return "Add at least one item";
-      const items = payload.items.map((i) => ({
-        amount: new Decimal(i.amount),
-        assignedPersonIds: i.assignedPersonIds,
-      }));
-      const itemsTotal = sumDecimals(items.map((i) => i.amount));
-      const tax = new Decimal(payload.taxAmount || "0");
-      const tip = new Decimal(payload.tipAmount || "0");
-      if (!itemsTotal.plus(tax).plus(tip).eq(amount)) {
-        return "Items + tax + tip must add up to the total";
-      }
-      return itemizedSplit(items, tax, tip);
-    }
+    case "SHARES":
+      return computeValidatedSplits(
+        { splitType: "SHARES", participantIds: payload.participantIds, shares: payload.shares ?? {} },
+        amount,
+      );
+    case "ITEMIZED":
+      return computeValidatedSplits(
+        { splitType: "ITEMIZED", items: payload.items ?? [], taxAmount: payload.taxAmount, tipAmount: payload.tipAmount },
+        amount,
+      );
     default:
       return "Invalid split type";
   }
