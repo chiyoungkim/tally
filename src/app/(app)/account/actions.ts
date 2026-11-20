@@ -10,7 +10,7 @@ import { recordAudit } from "@/lib/audit";
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
   email: z.email("Enter a valid email"),
-  currentPassword: z.string().min(1, "Enter your current password to save changes"),
+  currentPassword: z.string().optional(),
 });
 
 export async function updateProfileAction(
@@ -22,17 +22,21 @@ export async function updateProfileAction(
   const parsed = profileSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
-    currentPassword: formData.get("currentPassword"),
+    currentPassword: formData.get("currentPassword") || undefined,
   });
   if (!parsed.success) return parsed.error.issues[0]?.message ?? "Invalid input";
 
   const { name, email, currentPassword } = parsed.data;
 
   const person = await prisma.person.findUnique({ where: { id: user.id } });
-  if (!person?.passwordHash) return "Account not found";
+  if (!person) return "Account not found";
 
-  const valid = await bcrypt.compare(currentPassword, person.passwordHash);
-  if (!valid) return "Current password is incorrect";
+  // Accounts that sign in with Google have no password; their session is the confirmation.
+  if (person.passwordHash) {
+    if (!currentPassword) return "Enter your current password to save changes";
+    const valid = await bcrypt.compare(currentPassword, person.passwordHash);
+    if (!valid) return "Current password is incorrect";
+  }
 
   if (email !== person.email) {
     const existing = await prisma.person.findUnique({ where: { email } });

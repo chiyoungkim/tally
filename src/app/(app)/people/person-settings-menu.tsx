@@ -20,6 +20,7 @@ type Person = {
   email: string | null;
   isGhost: boolean;
   hasPassword: boolean;
+  googleLinked: boolean;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;

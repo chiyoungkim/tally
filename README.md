@@ -39,6 +39,7 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 Optional. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` (plus `AUTH_SECRET`) to show "Continue with Google" on the login page and the "Sign-in methods" card on the Account page. Without them the app behaves exactly as before (password only).
 
+- Linking Google retires the password for that account (set to null in the same transaction as the link). Other devices' password sessions are signed out within 5 minutes. Unlinking requires choosing a new password.
 - Google sign-in never creates accounts. It signs in an existing, active person whose Tally email matches the verified Google email (case-insensitive), or whose Google account was linked earlier from Account -> Sign-in methods.
 - Redirect URI to register in Google Cloud: `https://<host>/api/auth/callback/google` (and `http://localhost:3000/api/auth/callback/google` locally).
 - No schema change: links live in the existing `accounts` table (`provider = 'google'`).

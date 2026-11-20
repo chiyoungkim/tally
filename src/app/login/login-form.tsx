@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { GOOGLE_LOGIN_HINT } from "@/lib/auth-errors";
 import { googleSignInAction, loginAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,9 @@ export function LoginForm({
               {pending ? "Signing in..." : "Sign in"}
             </Button>
           </form>
+          {googleEnabled && (
+            <p className="mt-3 text-center text-xs text-muted-foreground">{GOOGLE_LOGIN_HINT}</p>
+          )}
           <p className="mt-4 text-center text-sm text-muted-foreground">
             Have an invitation code?{" "}
             <Link href="/register" className="underline">

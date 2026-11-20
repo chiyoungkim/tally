@@ -101,7 +101,16 @@ export async function updatePersonAction(
   if (!existing) return "Person not found";
 
   if (!isGhost && !email) return "Email is required for people who will log in";
-  if (!isGhost && !existing.passwordHash && !password) return "Password is required for people who will log in";
+  // People who sign in with Google have no password. Admins can't set one: that would quietly
+  // re-enable password login for an account that was moved to Google (they can unlink from Account).
+  const googleLinked =
+    (await prisma.account.count({ where: { userId: personId, provider: "google" } })) > 0;
+  if (googleLinked && password) {
+    return "This person signs in with Google, so a password can't be set for them. They can unlink Google from their Account page.";
+  }
+  if (!isGhost && !existing.passwordHash && !googleLinked && !password) {
+    return "Password is required for people who will log in";
+  }
   if (isGhost && role === "ADMIN") return "A ghost can't be an admin -- they can't log in";
 
   if (!isGhost && email && email !== existing.email) {

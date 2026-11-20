@@ -12,8 +12,6 @@ export const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
     "This Tally account is already linked to a different Google account. Unlink it from your Account page first.",
   google_link_expired:
     "The link request expired or your session changed. Start again from your Account page.",
-  unlink_no_password:
-    "Set a password before unlinking Google; otherwise you would have no way to sign in.",
   google_failed: "Google sign-in didn't complete. Please try again.",
 };
 
@@ -24,3 +22,6 @@ export function describeAuthError(code: string | undefined | null): string | nul
   if (code === "CredentialsSignin") return "Invalid email or password.";
   return GOOGLE_ERROR_MESSAGES.google_failed;
 }
+
+/** Shown under the password form: generic on purpose, so it reveals nothing about which emails exist. */
+export const GOOGLE_LOGIN_HINT = "Linked your Google account? Use Continue with Google.";

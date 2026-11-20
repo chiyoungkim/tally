@@ -23,9 +23,9 @@ export default async function AccountPage({
   });
   const googleMessage =
     google === "linked"
-      ? "Google account linked. You can now use Continue with Google."
+      ? "Google account linked. Your password has been retired; sign in with Continue with Google from now on."
       : google === "unlinked"
-        ? "Google account unlinked."
+        ? "Google account unlinked. Your new password is active."
         : null;
   const googleError = describeAuthError(google_error);
 
@@ -56,7 +56,11 @@ export default async function AccountPage({
 
       <div className="mt-8">
         <h2 className="mb-2 text-sm font-medium text-muted-foreground">Profile</h2>
-        <ProfileForm currentName={person.name} currentEmail={person.email ?? ""} />
+        <ProfileForm
+          currentName={person.name}
+          currentEmail={person.email ?? ""}
+          requirePassword={Boolean(person.passwordHash)}
+        />
       </div>
 
       <div className="mt-8">
@@ -67,10 +71,12 @@ export default async function AccountPage({
         />
       </div>
 
-      <div className="mt-8">
-        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Password</h2>
-        <PasswordForm />
-      </div>
+      {!googleAccount && (
+        <div className="mt-8">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Password</h2>
+          <PasswordForm />
+        </div>
+      )}
     </div>
   );
 }

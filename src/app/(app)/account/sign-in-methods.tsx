@@ -1,6 +1,7 @@
 import { CheckCircle2, Circle } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { startGoogleLinkAction, unlinkGoogleAction } from "./google-actions";
+import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { startGoogleLinkAction } from "./google-actions";
+import { UnlinkGoogleForm } from "./unlink-google-form";
 
 export function SignInMethods({
   hasPassword,
@@ -16,9 +17,9 @@ export function SignInMethods({
   return (
     <div className="divide-y rounded-lg border" data-testid="sign-in-methods">
       <Row
-        on={hasPassword}
+        on={hasPassword && !googleLinked}
         title="Password"
-        detail={hasPassword ? "Set. Always available as a way in." : "Not set"}
+        detail={googleLinked ? "Replaced by Google" : hasPassword ? "Set" : "Not set"}
       />
       <Row
         on={googleLinked}
@@ -32,26 +33,25 @@ export function SignInMethods({
               ? "Not linked"
               : "Not available (Google sign-in is not configured)"
         }
+        note={
+          !googleLinked && googleEnabled
+            ? "Linking Google retires your password: you will sign in with Google only. You can switch back later by unlinking and choosing a new password."
+            : undefined
+        }
         action={
-          googleLinked ? (
-            hasPassword ? (
-              <form action={unlinkGoogleAction}>
-                <Button type="submit" variant="outline" size="sm">
-                  Unlink Google
-                </Button>
-              </form>
-            ) : (
-              <span className="text-xs text-muted-foreground">Set a password to unlink</span>
-            )
-          ) : googleEnabled ? (
+          !googleLinked && googleEnabled ? (
             <form action={startGoogleLinkAction}>
-              <Button type="submit" size="sm">
+              <ConfirmSubmitButton
+                size="sm"
+                confirmMessage="Linking Google will remove your password. After this you sign in with Google only. Continue?"
+              >
                 Link Google account
-              </Button>
+              </ConfirmSubmitButton>
             </form>
           ) : null
         }
       />
+      {googleLinked && <UnlinkGoogleForm />}
     </div>
   );
 }
@@ -60,11 +60,13 @@ function Row({
   on,
   title,
   detail,
+  note,
   action,
 }: {
   on: boolean;
   title: string;
   detail: string;
+  note?: string;
   action?: React.ReactNode;
 }) {
   return (
@@ -78,6 +80,7 @@ function Row({
         <div className="min-w-0">
           <div className="text-sm font-medium">{title}</div>
           <div className="break-words text-sm text-muted-foreground">{detail}</div>
+          {note && <div className="mt-1 text-xs text-muted-foreground">{note}</div>}
         </div>
       </div>
       {action}

@@ -4,9 +4,12 @@ import { verifyLinkState } from "./link-state";
 /**
  * Google sign-in / linking rules. Google sign-in NEVER creates a Person: it can only attach a
  * Google identity (an `accounts` row, provider "google") to an existing, active Person.
+ *
+ * Linking Google RETIRES the password: the account row is created and the Person's passwordHash is
+ * set to null in one transaction. Unlinking requires choosing a new password in the same step.
  */
 
-export type GoogleDb = Pick<PrismaClient, "person" | "account">;
+export type GoogleDb = Pick<PrismaClient, "person" | "account" | "$transaction">;
 
 export type GoogleIdentity = {
   /** Google's stable user id (`sub`), i.e. providerAccountId. */
@@ -35,6 +38,8 @@ const isInactive = (p: Person) => p.isGhost || p.archivedAt !== null;
 async function touch(db: GoogleDb, person: Person, g: GoogleIdentity): Promise<Person> {
   const data: Prisma.PersonUpdateInput = {};
   if (!person.emailVerified) data.emailVerified = new Date();
+  // Accounts linked before passwords were retired: finish the job on their next Google sign-in.
+  if (person.passwordHash) data.passwordHash = null;
   if (!person.image && g.picture) data.image = g.picture;
   await db.account.updateMany({
     where: { provider: "google", providerAccountId: g.providerAccountId },
@@ -46,18 +51,23 @@ async function touch(db: GoogleDb, person: Person, g: GoogleIdentity): Promise<P
 
 async function createLink(db: GoogleDb, personId: string, g: GoogleIdentity): Promise<boolean> {
   try {
-    await db.account.create({
-      data: {
-        userId: personId,
-        type: "oidc",
-        provider: "google",
-        providerAccountId: g.providerAccountId,
-        id_token: g.idToken ?? null,
-      },
-    });
+    // One transaction: link the Google account AND retire the password.
+    await db.$transaction([
+      db.account.create({
+        data: {
+          userId: personId,
+          type: "oidc",
+          provider: "google",
+          providerAccountId: g.providerAccountId,
+          id_token: g.idToken ?? null,
+        },
+      }),
+      db.person.update({ where: { id: personId }, data: { passwordHash: null } }),
+    ]);
     return true;
   } catch (e) {
     // Unique (provider, providerAccountId): lost a race with another link of the same Google account.
+    // The transaction rolled back, so the password is untouched.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false;
     throw e;
   }
@@ -127,15 +137,21 @@ export async function linkGoogleToPerson(
   return { ok: true, person: await touch(db, person, g) };
 }
 
-/** Unlink is only allowed when the person can still sign in with a password. */
+/**
+ * Unlinking requires a new password (already hashed by the caller), set in the same transaction,
+ * so the person always keeps a way in.
+ */
 export async function unlinkGoogle(
   db: GoogleDb,
   personId: string,
-): Promise<{ ok: true } | { ok: false; code: "no_password" | "not_linked" }> {
-  const person = await db.person.findUnique({ where: { id: personId } });
-  if (!person?.passwordHash) return { ok: false, code: "no_password" };
-  const { count } = await db.account.deleteMany({ where: { userId: personId, provider: "google" } });
-  if (count === 0) return { ok: false, code: "not_linked" };
+  newPasswordHash: string,
+): Promise<{ ok: true } | { ok: false; code: "not_linked" }> {
+  const existing = await db.account.findFirst({ where: { userId: personId, provider: "google" } });
+  if (!existing) return { ok: false, code: "not_linked" };
+  await db.$transaction([
+    db.account.deleteMany({ where: { userId: personId, provider: "google" } }),
+    db.person.update({ where: { id: personId }, data: { passwordHash: newPasswordHash } }),
+  ]);
   return { ok: true };
 }
 
@@ -175,8 +191,10 @@ export async function handleGoogleCallback(opts: {
     }
     const r = await linkGoogleToPerson(db, intendedId, google);
     if (!r.ok) return `/account?google_error=${r.code}`;
+    // Continue (return true) so Auth.js re-issues the session cookie for THIS person with
+    // method "google": the old "credentials" session would otherwise be retired by the refresh.
     adopt(user, r.person);
-    return "/account?google=linked";
+    return true;
   }
 
   const r = await signInWithGoogle(db, google);

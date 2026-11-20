@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { googleEnabled } from "@/lib/google-config";
 import { handleGoogleCallback } from "@/lib/google-auth";
 import { LINK_COOKIE } from "@/lib/link-state";
+import { verifyPasswordLogin } from "@/lib/credentials";
+import { loadPersonSnapshot } from "@/lib/person-snapshot";
 import { refreshToken, type SnapshotCache } from "@/lib/token-refresh";
 
 const snapshotCache: SnapshotCache = new Map();
@@ -32,11 +34,8 @@ const nextAuth = NextAuth({
         const password = credentials?.password;
         if (typeof email !== "string" || typeof password !== "string") return null;
 
-        const person = await prisma.person.findUnique({ where: { email } });
-        if (!person || !person.passwordHash) return null;
-
-        const valid = await bcrypt.compare(password, person.passwordHash);
-        if (!valid) return null;
+        const person = await verifyPasswordLogin(prisma, email, password, bcrypt.compare);
+        if (!person) return null;
 
         return {
           id: person.id,
@@ -80,11 +79,12 @@ const nextAuth = NextAuth({
         secret: process.env.AUTH_SECRET,
       });
     },
-    jwt: async ({ token, user }) => {
+    jwt: async ({ token, user, account }) => {
       if (user) {
         // Fresh sign-in (Credentials, or Google after the signIn callback adopted the Person).
         token.id = user.id;
         token.role = user.role;
+        token.method = account?.provider === "google" ? "google" : "credentials";
         token.checkedAt = Date.now();
         return token;
       }
@@ -92,11 +92,7 @@ const nextAuth = NextAuth({
       return refreshToken(token, {
         now: Date.now(),
         cache: snapshotCache,
-        fetchPerson: (id) =>
-          prisma.person.findUnique({
-            where: { id },
-            select: { id: true, name: true, email: true, role: true, archivedAt: true, isGhost: true },
-          }),
+        fetchPerson: (id) => loadPersonSnapshot(prisma, id),
       });
     },
     session: ({ session, token }) => {

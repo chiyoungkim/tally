@@ -7,7 +7,10 @@ import { PeopleList } from "./people-list";
 export default async function PeoplePage() {
   const user = await requireUser();
   const [people, balances, homeCurrency] = await Promise.all([
-    prisma.person.findMany({ orderBy: { name: "asc" } }),
+    prisma.person.findMany({
+      orderBy: { name: "asc" },
+      include: { accounts: { where: { provider: "google" }, select: { id: true }, take: 1 } },
+    }),
     getPersonBalances(user.id),
     getHomeCurrency(),
   ]);
@@ -21,6 +24,7 @@ export default async function PeoplePage() {
     email: person.email,
     isGhost: person.isGhost,
     hasPassword: Boolean(person.passwordHash),
+    googleLinked: person.accounts.length > 0,
     archivedAt: person.archivedAt?.toISOString() ?? null,
     role: person.role,
     venmoHandle: person.venmoHandle,

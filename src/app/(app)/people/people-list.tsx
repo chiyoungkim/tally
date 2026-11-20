@@ -18,6 +18,7 @@ type PersonRow = {
   email: string | null;
   isGhost: boolean;
   hasPassword: boolean;
+  googleLinked: boolean;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;
@@ -38,6 +39,7 @@ function PersonCard({ person, homeCurrency, isAdmin }: { person: PersonRow; home
             <div className="font-medium">{person.name}</div>
             <div className="mt-0.5 flex gap-1">
               {person.role === "ADMIN" && <Badge variant="secondary">Admin</Badge>}
+              {person.googleLinked && <Badge variant="secondary">Signs in with Google</Badge>}
               {person.isGhost && <Badge variant="secondary">Ghost</Badge>}
               {person.archivedAt && <Badge variant="secondary">Archived</Badge>}
             </div>

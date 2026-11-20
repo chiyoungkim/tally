@@ -16,7 +16,10 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const user = await requireUser();
 
-  const person = await prisma.person.findUnique({ where: { id } });
+  const person = await prisma.person.findUnique({
+    where: { id },
+    include: { accounts: { where: { provider: "google" }, select: { id: true }, take: 1 } },
+  });
   if (!person) notFound();
 
   const [net, homeCurrency, activity] = await Promise.all([
@@ -37,6 +40,7 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
             <h1 className="text-2xl font-semibold">{person.name}</h1>
             <div className="mt-0.5 flex gap-1">
               {person.role === "ADMIN" && <Badge variant="secondary">Admin</Badge>}
+              {person.accounts.length > 0 && <Badge variant="secondary">Signs in with Google</Badge>}
               {person.isGhost && <Badge variant="secondary">Ghost</Badge>}
               {person.archivedAt && <Badge variant="secondary">Archived</Badge>}
             </div>
@@ -50,6 +54,7 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
               email: person.email,
               isGhost: person.isGhost,
               hasPassword: Boolean(person.passwordHash),
+              googleLinked: person.accounts.length > 0,
               archivedAt: person.archivedAt?.toISOString() ?? null,
               role: person.role,
               venmoHandle: person.venmoHandle,

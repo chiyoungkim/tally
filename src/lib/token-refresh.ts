@@ -7,6 +7,8 @@ export type PersonSnapshot = {
   role: "ADMIN" | "MEMBER";
   archivedAt: Date | null;
   isGhost: boolean;
+  /** No usable password: passwordHash is null, or a Google account is linked. */
+  passwordRetired: boolean;
 };
 
 type TokenLike = {
@@ -15,6 +17,7 @@ type TokenLike = {
   name?: unknown;
   email?: unknown;
   checkedAt?: unknown;
+  method?: unknown;
   [key: string]: unknown;
 };
 
@@ -22,7 +25,8 @@ export type SnapshotCache = Map<string, { at: number; snap: PersonSnapshot | nul
 
 /**
  * Re-reads the person's role/name/archived state from the DB at most every REFRESH_INTERVAL_MS.
- * Returns null (=> Auth.js clears the session) when the person is gone, archived or a ghost.
+ * Returns null (=> Auth.js clears the session) when the person is gone, archived or a ghost, or
+ * when a password ("credentials") session outlives the password (Google was linked).
  *
  * `checkedAt` lives on the token, but Server Components can't write the session cookie, so the
  * bumped timestamp often doesn't persist between requests. `cache` (module-level, per server
@@ -63,6 +67,9 @@ export async function refreshToken<T extends TokenLike>(
 
   const snap = entry.snap;
   if (!snap || snap.archivedAt || snap.isGhost) return null;
+  // Password sessions die once the password is retired (Google linked). Sessions minted before
+  // this field existed have no method, so they are treated as password sessions too (one re-login).
+  if (token.method !== "google" && snap.passwordRetired) return null;
 
   return { ...token, role: snap.role, name: snap.name, email: snap.email, checkedAt: entry.at };
 }

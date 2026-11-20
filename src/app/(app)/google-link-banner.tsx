@@ -24,10 +24,11 @@ export function GoogleLinkBanner({ eligible }: { eligible: boolean }) {
       className="flex items-center justify-between gap-3 border-b bg-muted px-4 py-2 text-sm"
     >
       <p>
-        Sign in faster with Google &mdash;{" "}
+        Switch to Google sign-in &mdash;{" "}
         <Link href="/account" className="font-medium underline underline-offset-2">
           link your Google account
-        </Link>
+        </Link>{" "}
+        (your password will be retired)
       </p>
       <button
         type="button"

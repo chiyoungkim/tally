@@ -13,6 +13,7 @@ const snap = (o: Partial<PersonSnapshot> = {}): PersonSnapshot => ({
   role: "MEMBER",
   archivedAt: null,
   isGhost: false,
+  passwordRetired: false,
   ...o,
 });
 const T0 = 1_000_000;
@@ -89,5 +90,23 @@ describe("refreshToken", () => {
     fetchPerson.mockResolvedValue(snap({ archivedAt: new Date() }));
     expect(await refreshToken(stale, { now: t1 + REFRESH_INTERVAL_MS, fetchPerson, cache })).toBeNull();
     expect(fetchPerson).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates a credentials session once the password is retired, but keeps google sessions", async () => {
+    const now = T0 + REFRESH_INTERVAL_MS;
+    const fetchPerson = async () => snap({ passwordRetired: true });
+    expect(await refreshToken({ id: "p1", method: "credentials", checkedAt: T0 }, { now, fetchPerson })).toBeNull();
+    expect(await refreshToken({ id: "p1", checkedAt: T0 }, { now, fetchPerson })).toBeNull();
+    expect(await refreshToken({ id: "p1", method: "google", checkedAt: T0 }, { now, fetchPerson })).toMatchObject({
+      method: "google",
+    });
+  });
+
+  it("keeps credentials sessions while the password is not retired", async () => {
+    const out = await refreshToken(
+      { id: "p1", method: "credentials", checkedAt: T0 },
+      { now: T0 + REFRESH_INTERVAL_MS, fetchPerson: async () => snap() },
+    );
+    expect(out).not.toBeNull();
   });
 });

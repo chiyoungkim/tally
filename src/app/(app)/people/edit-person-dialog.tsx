@@ -20,6 +20,7 @@ type Person = {
   email: string | null;
   isGhost: boolean;
   hasPassword: boolean;
+  googleLinked: boolean;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;
   paypalHandle: string | null;
@@ -78,12 +79,19 @@ export function EditPersonDialog({
                 <Label htmlFor="edit-email">Email</Label>
                 <Input id="edit-email" name="email" type="email" defaultValue={person.email ?? ""} required />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="edit-password">
-                  {person.hasPassword ? "New password (leave blank to keep current)" : "Password"}
-                </Label>
-                <Input id="edit-password" name="password" type="password" required={!person.hasPassword} />
-              </div>
+              {person.googleLinked ? (
+                <p className="rounded-md border p-3 text-xs text-muted-foreground">
+                  Signs in with Google, so there is no password to set. They can unlink Google from their own
+                  Account page.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="edit-password">
+                    {person.hasPassword ? "New password (leave blank to keep current)" : "Password"}
+                  </Label>
+                  <Input id="edit-password" name="password" type="password" required={!person.hasPassword} />
+                </div>
+              )}
               <div className="flex items-center justify-between rounded-md border p-3">
                 <div>
                   <Label htmlFor="edit-isAdmin">Admin</Label>

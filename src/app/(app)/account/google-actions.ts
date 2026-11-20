@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import bcrypt from "bcryptjs";
 import { signIn } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
@@ -32,16 +33,26 @@ export async function startGoogleLinkAction() {
     path: "/",
     maxAge: LINK_TTL_MS / 1000,
   });
-  await signIn("google", { redirectTo: "/account" });
+  await signIn("google", { redirectTo: "/account?google=linked" });
 }
 
-export async function unlinkGoogleAction() {
+/** Unlinking requires choosing a new password in the same step, so nobody is left without a way in. */
+export async function unlinkGoogleAction(
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
   const user = await requireUser();
-  const result = await unlinkGoogle(prisma, user.id);
-  if (!result.ok) {
-    redirect(`/account?google_error=${result.code === "no_password" ? "unlink_no_password" : "google_failed"}`);
+  const newPassword = formData.get("newPassword");
+  const confirmPassword = formData.get("confirmPassword");
+  if (typeof newPassword !== "string" || newPassword.length < 6) {
+    return "Choose a new password of at least 6 characters.";
   }
-  await recordAudit("PERSON", user.id, "UPDATE", user.id, { googleUnlinked: true });
+  if (newPassword !== confirmPassword) return "Passwords don't match";
+
+  const result = await unlinkGoogle(prisma, user.id, await bcrypt.hash(newPassword, 12));
+  if (!result.ok) return "No Google account is linked.";
+
+  await recordAudit("PERSON", user.id, "UPDATE", user.id, { googleUnlinked: true, passwordSet: true });
   revalidatePath("/account");
   redirect("/account?google=unlinked");
 }
