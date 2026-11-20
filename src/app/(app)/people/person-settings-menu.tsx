@@ -21,6 +21,7 @@ type Person = {
   isGhost: boolean;
   hasPassword: boolean;
   googleLinked: boolean;
+  gamePalaceUserId: string | null;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;
@@ -30,8 +31,10 @@ type Person = {
 export function PersonSettingsMenu({
   person,
   navigateOnDelete,
+  gpConfigured = false,
 }: {
   person: Person;
+  gpConfigured?: boolean;
   navigateOnDelete?: string;
 }) {
   const router = useRouter();
@@ -84,7 +87,7 @@ export function PersonSettingsMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <EditPersonDialog person={person} open={editOpen} onOpenChange={setEditOpen} />
+      <EditPersonDialog person={person} open={editOpen} onOpenChange={setEditOpen} gpConfigured={gpConfigured} />
     </>
   );
 }

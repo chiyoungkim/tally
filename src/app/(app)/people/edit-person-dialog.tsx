@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { updatePersonAction } from "./actions";
+import { GamePalaceLinkSection } from "./game-palace-link-section";
 
 type Person = {
   id: string;
@@ -21,6 +22,7 @@ type Person = {
   isGhost: boolean;
   hasPassword: boolean;
   googleLinked: boolean;
+  gamePalaceUserId: string | null;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;
   paypalHandle: string | null;
@@ -30,8 +32,10 @@ export function EditPersonDialog({
   person,
   open,
   onOpenChange,
+  gpConfigured = false,
 }: {
   person: Person;
+  gpConfigured?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -112,6 +116,8 @@ export function EditPersonDialog({
             <Label htmlFor="edit-paypalHandle">PayPal.me username</Label>
             <Input id="edit-paypalHandle" name="paypalHandle" defaultValue={person.paypalHandle ?? ""} />
           </div>
+
+          {gpConfigured && open && <GamePalaceLinkSection personId={person.id} gpUserId={person.gamePalaceUserId} />}
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 

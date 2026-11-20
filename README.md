@@ -47,3 +47,13 @@ Optional. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` (plus `AUTH_SECRET`) to 
 ## Tests
 
 `npm test` runs Vitest. DB-backed tests boot a throwaway embedded Postgres (`embedded-postgres`), apply `prisma/migrations/*/migration.sql`, and need no external database.
+
+## Game Palace integration
+
+Optional. Set `GAME_PALACE_LINK_SECRET` (the same value as the Game Palace's `TALLY_LINK_SECRET`) and optionally `GAME_PALACE_BASE_URL` (default `https://game-palace.chiyoung.kim`); see `.env.example`. Without the secret the feature is hidden and the endpoint returns 404.
+
+- Every request in both directions is signed: header `X-GP-Signature: t=<unix s>,v1=<hex HMAC-SHA256>` over `${t}.${METHOD}.${pathWithQuery}.${sha256hex(body)}`; Tally rejects skew over 300s and replays seen in the last 10 minutes (in memory, per server instance).
+- `POST /api/integrations/game-palace/people` provisions/links a Tally person for a Game Palace user (idempotent; never creates admins or changes roles).
+- New expense: "Pull from the Game Palace" lists your trips; `/expenses/new?gp=<kind>:<id>&occasion=&date=&amount=&people=&names=` pre-fills the same way (never auto-saves).
+- People are matched by `Person.gamePalaceUserId`, then by email (which then records the link). Never by name.
+- Schema change: `people.gamePalaceUserId` (migration `20261120120000_add_person_game_palace_user_id`). The build does not run migrations: apply it with `npx prisma migrate deploy` against the production database BEFORE (or at) deploying.

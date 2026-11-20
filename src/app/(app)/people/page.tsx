@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getPersonBalances, getHomeCurrency } from "@/lib/balances";
 import { requireUser } from "@/lib/session";
+import { gpConfigured } from "@/lib/game-palace/config";
 import { AddPersonDialog } from "./add-person-dialog";
 import { PeopleList } from "./people-list";
 
@@ -25,6 +26,7 @@ export default async function PeoplePage() {
     isGhost: person.isGhost,
     hasPassword: Boolean(person.passwordHash),
     googleLinked: person.accounts.length > 0,
+    gamePalaceUserId: person.gamePalaceUserId,
     archivedAt: person.archivedAt?.toISOString() ?? null,
     role: person.role,
     venmoHandle: person.venmoHandle,
@@ -40,7 +42,7 @@ export default async function PeoplePage() {
       </div>
 
       <div className="mt-6">
-        <PeopleList people={rows} homeCurrency={homeCurrency} isAdmin={user.role === "ADMIN"} />
+        <PeopleList people={rows} homeCurrency={homeCurrency} isAdmin={user.role === "ADMIN"} gpConfigured={gpConfigured()} />
       </div>
     </div>
   );

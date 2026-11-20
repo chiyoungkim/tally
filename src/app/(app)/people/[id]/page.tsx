@@ -10,6 +10,7 @@ import { SearchableActivityFeed } from "@/components/searchable-activity-feed";
 import { Button } from "@/components/ui/button";
 import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
+import { gpConfigured } from "@/lib/game-palace/config";
 import { PersonSettingsMenu } from "../person-settings-menu";
 
 export default async function PersonDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -55,12 +56,14 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
               isGhost: person.isGhost,
               hasPassword: Boolean(person.passwordHash),
               googleLinked: person.accounts.length > 0,
+              gamePalaceUserId: person.gamePalaceUserId,
               archivedAt: person.archivedAt?.toISOString() ?? null,
               role: person.role,
               venmoHandle: person.venmoHandle,
               paypalHandle: person.paypalHandle,
             }}
             navigateOnDelete="/people"
+            gpConfigured={gpConfigured()}
           />
         )}
       </div>

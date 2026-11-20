@@ -84,6 +84,7 @@ model Person {
   emailVerified DateTime?
   image         String?
   isGhost       Boolean   @default(false)
+  gamePalaceUserId String? @unique // linked Game Palace user id (src/lib/game-palace)
   role          Role      @default(MEMBER)
   venmoHandle   String? // for the Settle Up deep link -- not a payment credential, just a public @username
   paypalHandle  String? // paypal.me/<handle>

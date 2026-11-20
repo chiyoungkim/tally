@@ -6,6 +6,10 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 import { recordAudit } from "@/lib/audit";
+import { linkPersonToGp } from "@/lib/game-palace/provision";
+import { gpConfigured } from "@/lib/game-palace/config";
+import { listGpPeople } from "@/lib/game-palace/client";
+import type { GpPerson } from "@/lib/game-palace/types";
 
 const createPersonSchema = z
   .object({
@@ -186,5 +190,42 @@ export async function deletePersonAction(personId: string): Promise<{ error?: st
   await prisma.person.delete({ where: { id: personId } });
   await recordAudit("PERSON", personId, "DELETE", admin.id, {});
   revalidatePath("/people");
+  return {};
+}
+
+/** Admin: Game Palace people, for linking a Tally person (incl. ghosts) by hand. */
+export async function loadGpPeopleAction(
+  q?: string,
+): Promise<{ ok: true; people: GpPerson[] } | { ok: false; message: string }> {
+  await requireAdmin();
+  if (!gpConfigured()) return { ok: false, message: "The Game Palace link isn't configured." };
+  const r = await listGpPeople(q?.trim() || undefined);
+  return r.ok ? { ok: true, people: r.data } : r;
+}
+
+export async function linkGpPersonAction(personId: string, gpUserId: string): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  if (!gpConfigured()) return { error: "The Game Palace link isn't configured." };
+  if (!gpUserId) return { error: "Pick a Game Palace person." };
+
+  const r = await linkPersonToGp(prisma, personId, gpUserId);
+  if (!r.ok) return { error: r.error };
+  await recordAudit("PERSON", personId, "UPDATE", admin.id, { gamePalaceLinked: true, gpUserId });
+  revalidatePath("/people");
+  revalidatePath(`/people/${personId}`);
+  return {};
+}
+
+export async function unlinkGpPersonAction(personId: string): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  const target = await prisma.person.findUnique({ where: { id: personId } });
+  if (!target?.gamePalaceUserId) return { error: "Not linked." };
+  await prisma.person.update({ where: { id: personId }, data: { gamePalaceUserId: null } });
+  await recordAudit("PERSON", personId, "UPDATE", admin.id, {
+    gamePalaceLinked: false,
+    previousGpUserId: target.gamePalaceUserId,
+  });
+  revalidatePath("/people");
+  revalidatePath(`/people/${personId}`);
   return {};
 }

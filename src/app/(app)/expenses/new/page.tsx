@@ -4,15 +4,27 @@ import { getHomeCurrency } from "@/lib/balances";
 import { mapGroupForForm } from "@/lib/groups";
 import { listOccasionNames } from "@/lib/occasions";
 import { getViewerGroupIds } from "@/lib/group-access";
+import { gpConfigured } from "@/lib/game-palace/config";
+import { buildDeepLink } from "@/lib/game-palace/deeplink";
 import { NewExpenseClient } from "./new-expense-client";
 
 export default async function NewExpensePage({
   searchParams,
 }: {
-  searchParams: Promise<{ group?: string; person?: string }>;
+  searchParams: Promise<{
+    group?: string;
+    person?: string;
+    gp?: string;
+    occasion?: string;
+    date?: string;
+    amount?: string;
+    people?: string;
+    names?: string;
+  }>;
 }) {
   const user = await requireUser();
-  const { group: initialGroupId, person: initialPersonId } = await searchParams;
+  const sp = await searchParams;
+  const { group: initialGroupId, person: initialPersonId } = sp;
   const viewerGroupIds = await getViewerGroupIds(user.id);
 
   const [people, groups, homeCurrency, occasionSuggestions] = await Promise.all([
@@ -25,6 +37,8 @@ export default async function NewExpensePage({
     getHomeCurrency(),
     listOccasionNames(viewerGroupIds),
   ]);
+
+  const gpDeepLink = await buildDeepLink(sp, user.id);
 
   const pickablePeople = people.filter((p) => !p.archivedAt || p.id === initialPersonId);
 
@@ -39,6 +53,8 @@ export default async function NewExpensePage({
           homeCurrency={homeCurrency}
           blobConfigured={Boolean(process.env.BLOB_READ_WRITE_TOKEN)}
           scanConfigured={Boolean(process.env.ANTHROPIC_API_KEY)}
+          gpConfigured={gpConfigured()}
+          gpDeepLink={gpDeepLink}
           initialGroupId={initialGroupId}
           initialPersonId={initialPersonId}
           occasionSuggestions={occasionSuggestions}

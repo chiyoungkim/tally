@@ -65,6 +65,7 @@ export function ExpenseForm({
   initialPersonId,
   initialExpense,
   occasionSuggestions = [],
+  gpSource,
 }: {
   people: Person[];
   groups: Group[];
@@ -75,6 +76,9 @@ export function ExpenseForm({
   initialPersonId?: string;
   initialExpense?: ExpenseFormInitial;
   occasionSuggestions?: string[];
+  /** "<kind>:<id>" of the Game Palace trip this was pulled from. Carried in the form only: no existing
+   *  plaintext column fits, and encrypted columns are off limits, so it is not persisted. */
+  gpSource?: string;
 }) {
   const router = useRouter();
   const [error, formAction, pending] = useActionState(saveExpenseAction, undefined);
@@ -208,6 +212,7 @@ export function ExpenseForm({
       className="flex flex-col gap-6"
     >
       <input type="hidden" name="payload" />
+      {gpSource && <input type="hidden" name="gpSource" value={gpSource} />}
 
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2 flex flex-col gap-2">

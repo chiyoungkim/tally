@@ -19,6 +19,7 @@ type PersonRow = {
   isGhost: boolean;
   hasPassword: boolean;
   googleLinked: boolean;
+  gamePalaceUserId: string | null;
   archivedAt: string | null;
   role: "ADMIN" | "MEMBER";
   venmoHandle: string | null;
@@ -26,7 +27,17 @@ type PersonRow = {
   netAmount: number; // positive = they owe you, negative = you owe them, 0 = settled
 };
 
-function PersonCard({ person, homeCurrency, isAdmin }: { person: PersonRow; homeCurrency: string; isAdmin: boolean }) {
+function PersonCard({
+  person,
+  homeCurrency,
+  isAdmin,
+  gpConfigured,
+}: {
+  person: PersonRow;
+  homeCurrency: string;
+  isAdmin: boolean;
+  gpConfigured: boolean;
+}) {
   const owesYou = person.netAmount > 0;
   const youOwe = person.netAmount < 0;
 
@@ -57,7 +68,7 @@ function PersonCard({ person, homeCurrency, isAdmin }: { person: PersonRow; home
             </>
           )}
         </Link>
-        {isAdmin && <PersonSettingsMenu person={person} />}
+        {isAdmin && <PersonSettingsMenu person={person} gpConfigured={gpConfigured} />}
       </CardContent>
     </Card>
   );
@@ -67,10 +78,12 @@ export function PeopleList({
   people,
   homeCurrency,
   isAdmin,
+  gpConfigured,
 }: {
   people: PersonRow[];
   homeCurrency: string;
   isAdmin: boolean;
+  gpConfigured: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -105,7 +118,7 @@ export function PeopleList({
           <p className="text-sm text-muted-foreground">No one matches &ldquo;{query}&rdquo;.</p>
         )}
         {active.map((person) => (
-          <PersonCard key={person.id} person={person} homeCurrency={homeCurrency} isAdmin={isAdmin} />
+          <PersonCard key={person.id} person={person} homeCurrency={homeCurrency} isAdmin={isAdmin} gpConfigured={gpConfigured} />
         ))}
       </div>
 
@@ -122,7 +135,7 @@ export function PeopleList({
           {showArchived && (
             <div className="mt-2 flex flex-col gap-2">
               {archived.map((person) => (
-                <PersonCard key={person.id} person={person} homeCurrency={homeCurrency} isAdmin={isAdmin} />
+                <PersonCard key={person.id} person={person} homeCurrency={homeCurrency} isAdmin={isAdmin} gpConfigured={gpConfigured} />
               ))}
             </div>
           )}
