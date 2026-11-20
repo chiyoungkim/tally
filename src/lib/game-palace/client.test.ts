@@ -54,6 +54,12 @@ describe("Game Palace client (against a signature-verifying mock)", () => {
     expect(gp.requests.at(-1)!.path).toContain("12-2026-11-21T02%3A00%3A00.000Z");
   });
 
+  it("parses the optional localDate and ignores a malformed one", async () => {
+    gp.setTrips([trip({ localDate: "2026-11-20" }), trip({ id: "b", localDate: "11/20" as string })]);
+    const r = await listGpTrips("alex@example.com");
+    expect(r.ok && r.data.map((t) => t.localDate)).toEqual(expect.arrayContaining(["2026-11-20", undefined]));
+  });
+
   it("a trip the requester can't see is a friendly not-found", async () => {
     const r = await getGpTrip("event", "x", "alex@example.com");
     expect(r).toEqual({ ok: false, message: expect.stringMatching(/Not found/) });

@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { createTestDb, hasTestDb, makePerson, resetDb } from "@/test/db";
 import { matchTripPeople } from "./match";
-import { buildGpInitial, cleanAmount, isoDay, planGroup, type GroupLite } from "./prefill";
+import { buildGpInitial, cleanAmount, isoDay, planGroup, tripDate, type GroupLite } from "./prefill";
 import { parseGpRef } from "./deeplink-parse";
 
 describe.skipIf(!hasTestDb)("matchTripPeople", () => {
@@ -93,6 +93,13 @@ describe("planGroup / buildGpInitial", () => {
     const groups = [grp("g", ["me", "a"], { defaultSplitType: "PERCENTAGE", defaultSplitValues: { me: "60", a: "40" } })];
     const { initial } = buildGpInitial({ title: "T", date: null, participantIds: ["a"], groups, currentUserId: "me", homeCurrency: "USD" });
     expect(initial).toMatchObject({ splitType: "PERCENTAGE", percentages: { me: "60", a: "40" } });
+  });
+  it("tripDate prefers GP's localDate, else the UTC day of start", () => {
+    const start = "2026-11-21T02:00:00.000Z"; // 6pm on the 20th in US Pacific
+    expect(tripDate({ start, localDate: "2026-11-20" })).toBe("2026-11-20");
+    expect(tripDate({ start })).toBe("2026-11-21");
+    expect(tripDate({ start, localDate: "bogus" })).toBe("2026-11-21");
+    expect(tripDate({ start, localDate: null })).toBe("2026-11-21");
   });
   it("helpers", () => {
     expect(isoDay("2026-11-21T02:00:00.000Z")).toBe("2026-11-21");

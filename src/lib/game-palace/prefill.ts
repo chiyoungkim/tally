@@ -34,6 +34,11 @@ export function planGroup(participantIds: string[], groups: GroupLite[], preferr
 }
 
 export const isoDay = (iso: string): string | null => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : null);
+/** Expense date for a trip: GP's house-timezone `localDate` when valid, else the UTC day of `start`. */
+export function tripDate(trip: { start: string; localDate?: string | null }): string | null {
+  if (trip.localDate && /^\d{4}-\d{2}-\d{2}$/.test(trip.localDate)) return trip.localDate;
+  return isoDay(trip.start);
+}
 export const cleanAmount = (v: string | null | undefined): string =>
   v && /^\d{1,9}(\.\d{1,2})?$/.test(v.trim()) ? v.trim() : "";
 

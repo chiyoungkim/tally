@@ -70,6 +70,7 @@ export function parseTrip(v: unknown): GpTrip | null {
     id: String(o.id),
     title: str(o.title)!,
     start: str(o.start)!,
+    ...(str(o.localDate) && /^\d{4}-\d{2}-\d{2}$/.test(str(o.localDate)!) ? { localDate: str(o.localDate)! } : {}),
     end: str(o.end) ?? str(o.start)!,
     place: str(o.place) ?? "",
     people: Array.isArray(o.people) ? o.people.map(parsePerson).filter((p): p is GpTripPerson => p !== null) : [],

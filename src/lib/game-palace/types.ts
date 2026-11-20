@@ -10,6 +10,8 @@ export type GpTrip = {
   id: string;
   title: string;
   start: string;
+  /** Trip start date (YYYY-MM-DD) in the house timezone, when Game Palace provides it. */
+  localDate?: string;
   end: string;
   place: string;
   people: GpTripPerson[];

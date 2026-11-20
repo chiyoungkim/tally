@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { matchTripPeople, type ResolvedPerson } from "./match";
-import { isoDay } from "./prefill";
+import { tripDate } from "./prefill";
 import type { GpTripPerson } from "./types";
 
 export type TripResolution = {
@@ -17,13 +17,14 @@ export async function resolveTrip(trip: {
   id: string;
   title: string;
   start: string;
+  localDate?: string;
   place: string;
   people: GpTripPerson[];
 }): Promise<TripResolution> {
   return {
     source: `${trip.kind}:${trip.id}`,
     title: trip.title,
-    date: isoDay(trip.start),
+    date: tripDate(trip),
     place: trip.place,
     people: await matchTripPeople(prisma, trip.people),
   };
