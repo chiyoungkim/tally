@@ -4,6 +4,9 @@ import { auth } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { OfflineSync } from "@/components/offline-sync";
+import { prisma } from "@/lib/prisma";
+import { googleEnabled } from "@/lib/google-config";
+import { GoogleLinkBanner } from "./google-link-banner";
 import { Nav } from "./nav";
 import { UserMenu } from "./user-menu";
 import { Plus } from "lucide-react";
@@ -11,6 +14,16 @@ import { Plus } from "lucide-react";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+
+  // Nudge password-only people to link Google (only when Google sign-in is configured).
+  let showGoogleBanner = false;
+  if (googleEnabled) {
+    const [person, googleAccount] = await Promise.all([
+      prisma.person.findUnique({ where: { id: session.user.id }, select: { passwordHash: true } }),
+      prisma.account.findFirst({ where: { userId: session.user.id, provider: "google" }, select: { id: true } }),
+    ]);
+    showGoogleBanner = Boolean(person?.passwordHash) && !googleAccount;
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -39,6 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           />
         </div>
       </header>
+      <GoogleLinkBanner eligible={showGoogleBanner} />
       <main className="flex-1 px-4 py-6 pb-20 sm:pb-6">{children}</main>
       <Toaster />
       <OfflineSync />

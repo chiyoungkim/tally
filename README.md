@@ -34,3 +34,15 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Google sign-in
+
+Optional. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` (plus `AUTH_SECRET`) to show "Continue with Google" on the login page and the "Sign-in methods" card on the Account page. Without them the app behaves exactly as before (password only).
+
+- Google sign-in never creates accounts. It signs in an existing, active person whose Tally email matches the verified Google email (case-insensitive), or whose Google account was linked earlier from Account -> Sign-in methods.
+- Redirect URI to register in Google Cloud: `https://<host>/api/auth/callback/google` (and `http://localhost:3000/api/auth/callback/google` locally).
+- No schema change: links live in the existing `accounts` table (`provider = 'google'`).
+
+## Tests
+
+`npm test` runs Vitest. DB-backed tests boot a throwaway embedded Postgres (`embedded-postgres`), apply `prisma/migrations/*/migration.sql`, and need no external database.

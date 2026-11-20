@@ -20,3 +20,8 @@ export async function loginAction(
     throw error;
   }
 }
+
+export async function googleSignInAction() {
+  // Redirects to Google; the signIn callback in src/auth.ts decides who may come back in.
+  await signIn("google", { redirectTo: "/" });
+}
