@@ -8,6 +8,8 @@ import { formatMoney } from "@/lib/money";
 import { OccasionExpenseList } from "./occasion-expense-list";
 import { AddExpensesDialog } from "./add-expenses-dialog";
 import Decimal from "decimal.js";
+import { GameSourceLink } from "@/components/game-source-link";
+import { gameSourceUrl } from "@/lib/game-palace/source";
 import { getExchangeRates, toHome } from "@/lib/currency";
 
 export default async function OccasionDetailPage({ params }: { params: Promise<{ name: string }> }) {
@@ -44,9 +46,14 @@ export default async function OccasionDetailPage({ params }: { params: Promise<{
     new Decimal(0),
   );
 
+  // Any tagged expense that came from the Game Palace gives the occasion a back-link (prefer a linkable one).
+  const sources = taggedExpenses.flatMap((e) => (e.gameSource ? [e.gameSource] : []));
+  const occasionSource = sources.find((s) => gameSourceUrl(undefined, s)) ?? sources[0] ?? null;
+
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="text-2xl font-semibold">{name}</h1>
+      <GameSourceLink source={occasionSource} label={name} className="mt-1" />
       <p className="mt-1 text-2xl font-semibold">{formatMoney(total, homeCurrency)}</p>
       <p className="text-sm text-muted-foreground">
         {taggedExpenses.length} expense{taggedExpenses.length === 1 ? "" : "s"} tagged

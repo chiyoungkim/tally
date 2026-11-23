@@ -1,3 +1,5 @@
+import { parseGameSource, type GpKind } from "./source";
+
 export type DeepLinkParams = {
   gp?: string;
   occasion?: string;
@@ -7,13 +9,9 @@ export type DeepLinkParams = {
   names?: string;
 };
 
-/** Splits "<kind>:<id>" at the FIRST colon (event ids contain more colons). */
-export function parseGpRef(gp: string | undefined): { kind: "stay" | "event"; id: string } | null {
-  if (!gp) return null;
-  const i = gp.indexOf(":");
-  const kind = gp.slice(0, i);
-  const id = gp.slice(i + 1);
-  return (kind === "stay" || kind === "event") && id ? { kind, id } : null;
+/** Splits "<kind>:<id>" at the FIRST colon (event ids contain more colons). Accepts every kind GP sends. */
+export function parseGpRef(gp: string | undefined): { kind: GpKind; id: string } | null {
+  return parseGameSource(gp);
 }
 
 export const csv = (v: string | undefined) =>

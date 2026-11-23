@@ -55,7 +55,7 @@ export async function resolveGpTripAction(
   if ("error" in who) return { ok: false, message: who.error };
   const r = await getGpTrip(kind, id, who.email);
   if (!r.ok) return r;
-  return { ok: true, trip: await resolveTrip(r.data) };
+  return { ok: true, trip: await resolveTrip(prisma, r.data) };
 }
 
 /** "Add as ghost": reuses the person already linked to this GP user if there is one. */

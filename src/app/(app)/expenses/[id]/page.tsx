@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/money";
 import { CATEGORY_ICONS, CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/categories";
 import { deleteExpenseAction } from "../actions";
 import { Button } from "@/components/ui/button";
+import { GameSourceLink } from "@/components/game-source-link";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { ReceiptManager } from "./receipt-manager";
 import { cn } from "@/lib/utils";
@@ -98,6 +99,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
           </form>
         </div>
       </div>
+      <GameSourceLink source={expense.gameSource} label={expenseView.occasion} className="mt-2" />
 
       {expenseView.pendingReceiptScan ? (
         <p className="mt-4 text-3xl font-semibold text-muted-foreground italic">Processing…</p>

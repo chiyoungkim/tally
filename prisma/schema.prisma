@@ -211,6 +211,10 @@ model Expense {
   // ExpenseStatus, since a failed-scan expense must keep showing up in feeds/balances as $0.
   receiptScanFailed  Boolean @default(false)
 
+  // Game Palace item this expense was split from, e.g. "stay:45" or "event:12-2026-11-20T23:00:00.000Z".
+  // Plaintext on purpose (an opaque reference, no amounts); powers the back-link to the Game Palace.
+  gameSource String?
+
   // Encrypted (AES-256-GCM, per-group key). description/amount required; the rest optional.
   descriptionEnc String
   amountEnc      String

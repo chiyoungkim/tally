@@ -12,6 +12,7 @@ import { encryptExpenseFields, encryptPaymentFields, encryptSplitFields, encrypt
 import { encryptField, decryptField } from "@/lib/crypto";
 import { computeValidatedSplits, sumDecimals } from "@/lib/split";
 import { CATEGORIES } from "@/lib/categories";
+import { pickGameSource } from "@/lib/game-palace/source";
 import type { Category, SplitType } from "@prisma/client";
 
 const decimalString = z.string().refine((v) => !new Decimal(v || "0").isNaN(), "Invalid amount");
@@ -143,6 +144,9 @@ export async function saveExpenseAction(
   const receiptUrl = payload.receiptUrl || null;
   const notes = payload.notes || null;
   const occasion = payload.occasion || null;
+  // Back-link to the Game Palace item this was split from (new expenses only; validated, plaintext).
+  const rawSource = formData.get("gpSource");
+  const gameSource = pickGameSource(rawSource, isEdit);
 
   const baseData = {
     currency: payload.currency,
@@ -210,6 +214,7 @@ export async function saveExpenseAction(
     const expense = await prisma.expense.create({
       data: {
         ...baseData,
+        gameSource,
         createdById: user.id,
         payments: { create: paymentsCreate },
         splits: { create: splitsToCreateInput(payload, splits, groupId) },

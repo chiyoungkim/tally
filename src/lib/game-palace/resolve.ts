@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import type { PrismaClient } from "@prisma/client";
 import { matchTripPeople, type ResolvedPerson } from "./match";
 import { tripDate } from "./prefill";
 import type { GpTripPerson } from "./types";
@@ -12,7 +12,9 @@ export type TripResolution = {
 };
 
 /** Not a server action on purpose: it can write gamePalaceUserId, so it must only run server-side from trusted data. */
-export async function resolveTrip(trip: {
+export async function resolveTrip(
+  db: Pick<PrismaClient, "person">,
+  trip: {
   kind: string;
   id: string;
   title: string;
@@ -20,12 +22,13 @@ export async function resolveTrip(trip: {
   localDate?: string;
   place: string;
   people: GpTripPerson[];
-}): Promise<TripResolution> {
+  },
+): Promise<TripResolution> {
   return {
     source: `${trip.kind}:${trip.id}`,
     title: trip.title,
     date: tripDate(trip),
     place: trip.place,
-    people: await matchTripPeople(prisma, trip.people),
+    people: await matchTripPeople(db, trip.people),
   };
 }
