@@ -1,5 +1,6 @@
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,11 @@ import path from "node:path";
  * If Postgres can't start in this environment the DB-backed suites skip (loudly).
  */
 export default async function setup() {
+  // Test-only Prisma client (query-compiler engine, no native binary download); idempotent.
+  execFileSync(process.execPath, [path.resolve(__dirname, "../../scripts/generate-test-client.mjs")], {
+    stdio: "inherit",
+  });
+
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "tally-pg-"));
   fs.chmodSync(base, 0o777); // embedded-postgres drops to the `postgres` user when run as root
   const port = 20000 + Math.floor(Math.random() * 20000);
