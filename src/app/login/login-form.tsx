@@ -12,9 +12,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 export function LoginForm({
   googleEnabled,
   initialError,
+  next = "/",
 }: {
   googleEnabled: boolean;
   initialError: string | null;
+  next?: string;
 }) {
   const [error, formAction, pending] = useActionState(loginAction, undefined);
 
@@ -36,6 +38,7 @@ export function LoginForm({
           {googleEnabled && (
             <>
               <form action={googleSignInAction}>
+                <input type="hidden" name="next" value={next} />
                 <Button type="submit" variant="outline" size="lg" className="w-full gap-2">
                   <GoogleMark />
                   Continue with Google
@@ -49,6 +52,7 @@ export function LoginForm({
             </>
           )}
           <form action={formAction} className="flex flex-col gap-4">
+            <input type="hidden" name="next" value={next} />
             <div className="flex flex-col gap-2">
               <Label htmlFor="email">Email</Label>
               <Input id="email" name="email" type="email" required autoFocus />

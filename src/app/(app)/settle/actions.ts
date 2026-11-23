@@ -6,9 +6,9 @@ import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
+import { isGroupMember } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
-import { encryptSettlementFields } from "@/lib/encrypted-fields";
+import { saveSettlement, revalidateSettlementPaths } from "@/lib/settlement-service";
 
 const settleSchema = z.object({
   settlementId: z.string().optional(),
@@ -61,48 +61,12 @@ export async function settleAction(
 
   if (fromPersonId === toPersonId) return "Pick two different people";
 
-  if (settlementId) {
-    const existing = await prisma.settlement.findUnique({ where: { id: settlementId } });
-    if (!existing || existing.deletedAt) return "Payment not found";
-    if (!(await isGroupMember(existing.groupId, user.id))) return "You don't have access to this payment";
-  }
+  const result = await saveSettlement(user.id, {
+    settlementId, fromPersonId, toPersonId, amount, currency, method, date, note, groupId: submittedGroupId,
+  });
+  if ("error" in result) return result.error;
 
-  let groupId: string;
-  if (submittedGroupId) {
-    if (!(await isGroupMember(submittedGroupId, user.id))) return "You're not a member of this group";
-    groupId = submittedGroupId;
-  } else {
-    if (user.id !== fromPersonId && user.id !== toPersonId) {
-      return "You can only record a direct payment between yourself and someone else";
-    }
-    groupId = await getOrCreateDirectGroup(fromPersonId, toPersonId);
-  }
-
-  const noteValue = note || null;
-  const data = {
-    fromPersonId,
-    toPersonId,
-    currency,
-    method,
-    date: new Date(date),
-    groupId,
-    ...encryptSettlementFields(groupId, amount, noteValue),
-  };
-
-  if (settlementId) {
-    await prisma.settlement.update({ where: { id: settlementId }, data });
-    await recordAudit("SETTLEMENT", settlementId, "UPDATE", user.id, { fromPersonId, toPersonId, amount }, groupId);
-  } else {
-    const settlement = await prisma.settlement.create({ data: { ...data, createdById: user.id } });
-    await recordAudit("SETTLEMENT", settlement.id, "CREATE", user.id, { fromPersonId, toPersonId, amount }, groupId);
-  }
-
-  revalidatePath("/");
-  revalidatePath("/people");
-  revalidatePath("/groups");
-  revalidatePath(`/people/${fromPersonId}`);
-  revalidatePath(`/people/${toPersonId}`);
-  revalidatePath(`/groups/${groupId}`);
+  revalidateSettlementPaths(fromPersonId, toPersonId, result.groupId);
 
   redirect(returnTo);
 }

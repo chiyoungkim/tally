@@ -3,95 +3,13 @@
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { isGroupMember, getOrCreateDirectGroup } from "@/lib/group-access";
+import { isGroupMember } from "@/lib/group-access";
 import { recordAudit } from "@/lib/audit";
-import { encryptExpenseFields, encryptPaymentFields, encryptSplitFields, encryptItemFields } from "@/lib/encrypted-fields";
 import { encryptField, decryptField } from "@/lib/crypto";
-import { computeValidatedSplits, sumDecimals } from "@/lib/split";
-import { CATEGORIES } from "@/lib/categories";
+import { expensePayloadSchema, saveExpense, revalidateExpensePaths, type ExpensePayload } from "@/lib/expense-service";
 import { pickGameSource } from "@/lib/game-palace/source";
-import type { Category, SplitType } from "@prisma/client";
-
-const decimalString = z.string().refine((v) => !new Decimal(v || "0").isNaN(), "Invalid amount");
-
-const payloadSchema = z.object({
-  expenseId: z.string().optional(),
-  description: z.string().trim().min(1, "Add a description").max(200),
-  amount: decimalString,
-  currency: z.string().length(3),
-  date: z.string().min(1),
-  category: z.enum(CATEGORIES as [string, ...string[]]),
-  groupId: z.string().nullable(),
-  participantIds: z.array(z.string()).min(1, "Pick at least one person to split with"),
-  payers: z.array(z.object({ personId: z.string(), amount: decimalString })).min(1, "Add at least one payer"),
-  splitType: z.enum(["EQUAL", "EXACT", "PERCENTAGE", "SHARES", "ITEMIZED"]),
-  exactAmounts: z.record(z.string(), decimalString).optional(),
-  percentages: z.record(z.string(), decimalString).optional(),
-  shares: z.record(z.string(), decimalString).optional(),
-  items: z
-    .array(
-      z.object({
-        description: z.string().trim().min(1),
-        amount: decimalString,
-        assignedPersonIds: z.array(z.string()).min(1),
-      }),
-    )
-    .optional(),
-  taxAmount: decimalString.optional(),
-  tipAmount: decimalString.optional(),
-  receiptUrl: z.string().optional(),
-  notes: z.string().max(2000).optional(),
-  occasion: z.string().trim().max(100).optional(),
-});
-
-type Payload = z.infer<typeof payloadSchema>;
-
-function computeSplits(payload: Payload, amount: Decimal): Map<string, Decimal> | string {
-  switch (payload.splitType as SplitType) {
-    case "EQUAL":
-      return computeValidatedSplits({ splitType: "EQUAL", participantIds: payload.participantIds }, amount);
-    case "EXACT":
-      return computeValidatedSplits(
-        { splitType: "EXACT", participantIds: payload.participantIds, exactAmounts: payload.exactAmounts ?? {} },
-        amount,
-      );
-    case "PERCENTAGE":
-      return computeValidatedSplits(
-        { splitType: "PERCENTAGE", participantIds: payload.participantIds, percentages: payload.percentages ?? {} },
-        amount,
-      );
-    case "SHARES":
-      return computeValidatedSplits(
-        { splitType: "SHARES", participantIds: payload.participantIds, shares: payload.shares ?? {} },
-        amount,
-      );
-    case "ITEMIZED":
-      return computeValidatedSplits(
-        { splitType: "ITEMIZED", items: payload.items ?? [], taxAmount: payload.taxAmount, tipAmount: payload.tipAmount },
-        amount,
-      );
-    default:
-      return "Invalid split type";
-  }
-}
-
-function splitsToCreateInput(payload: Payload, splits: Map<string, Decimal>, groupId: string) {
-  return Array.from(splits.entries()).map(([personId, amt]) => {
-    const shareValue =
-      payload.splitType === "PERCENTAGE"
-        ? (payload.percentages?.[personId] ?? null)
-        : payload.splitType === "SHARES"
-          ? (payload.shares?.[personId] ?? null)
-          : null;
-    return {
-      personId,
-      ...encryptSplitFields(groupId, amt.toString(), shareValue),
-    };
-  });
-}
 
 export async function saveExpenseAction(
   _prevState: string | undefined,
@@ -102,148 +20,24 @@ export async function saveExpenseAction(
   const raw = formData.get("payload");
   if (typeof raw !== "string") return "Missing form data";
 
-  let payload: Payload;
+  let payload: ExpensePayload;
   try {
-    payload = payloadSchema.parse(JSON.parse(raw));
+    payload = expensePayloadSchema.parse(JSON.parse(raw));
   } catch (e) {
     return e instanceof z.ZodError ? e.issues[0]?.message ?? "Invalid input" : "Invalid input";
   }
 
-  const amount = new Decimal(payload.amount);
-  if (amount.lte(0)) return "Amount must be greater than zero";
-
-  const payersTotal = sumDecimals(payload.payers.map((p) => new Decimal(p.amount)));
-  if (!payersTotal.eq(amount)) return "Payer amounts must add up to the total";
-
-  const splits = computeSplits(payload, amount);
-  if (typeof splits === "string") return splits;
-
-  const isEdit = Boolean(payload.expenseId);
-
-  if (isEdit) {
-    const existing = await prisma.expense.findUnique({ where: { id: payload.expenseId! } });
-    if (!existing || existing.deletedAt) return "Expense not found";
-    if (!(await isGroupMember(existing.groupId, user.id))) return "You don't have access to this expense";
-  }
-
-  let groupId: string;
-  if (payload.groupId) {
-    if (!(await isGroupMember(payload.groupId, user.id))) return "You're not a member of this group";
-    groupId = payload.groupId;
-  } else {
-    const peopleInvolved = new Set([...payload.payers.map((p) => p.personId), ...payload.participantIds]);
-    if (peopleInvolved.size !== 2) {
-      return "Direct expenses are between exactly two people — create a group for more";
-    }
-    const [personAId, personBId] = Array.from(peopleInvolved);
-    groupId = await getOrCreateDirectGroup(personAId, personBId);
-  }
-
-  const taxAmount = payload.taxAmount ? payload.taxAmount : null;
-  const tipAmount = payload.tipAmount ? payload.tipAmount : null;
-  const receiptUrl = payload.receiptUrl || null;
-  const notes = payload.notes || null;
-  const occasion = payload.occasion || null;
   // Back-link to the Game Palace item this was split from (new expenses only; validated, plaintext).
-  const rawSource = formData.get("gpSource");
-  const gameSource = pickGameSource(rawSource, isEdit);
+  const gameSource = pickGameSource(formData.get("gpSource"), Boolean(payload.expenseId));
 
-  const baseData = {
-    currency: payload.currency,
-    date: new Date(payload.date),
-    category: payload.category as Category,
-    splitType: payload.splitType as SplitType,
-    groupId,
-    // A manual edit takes over from any in-flight receipt scan -- if this expense was pending
-    // or had a failed scan, stop the eventual scan result from overwriting what the user just
-    // set, and clear the stale "Scan failed" badge.
-    pendingReceiptScan: false,
-    receiptScanFailed: false,
-    ...encryptExpenseFields(groupId, {
-      description: payload.description,
-      amount: amount.toString(),
-      taxAmount,
-      tipAmount,
-      receiptUrl,
-      notes,
-      occasion,
-    }),
-  };
+  const result = await saveExpense(user.id, payload, { gameSource });
+  if ("error" in result) return result.error;
 
-  const paymentsCreate = payload.payers.map((p) => ({
-    personId: p.personId,
-    ...encryptPaymentFields(groupId, p.amount),
-  }));
-  const itemsCreate =
-    payload.splitType === "ITEMIZED" && payload.items
-      ? {
-          create: payload.items.map((item) => ({
-            ...encryptItemFields(groupId, item.description, item.amount),
-            assignments: { create: item.assignedPersonIds.map((personId) => ({ personId })) },
-          })),
-        }
-      : undefined;
-
-  let expenseId: string;
-  if (isEdit) {
-    expenseId = payload.expenseId!;
-    await prisma.$transaction([
-      prisma.expensePayment.deleteMany({ where: { expenseId } }),
-      prisma.expenseSplit.deleteMany({ where: { expenseId } }),
-      prisma.expenseItem.deleteMany({ where: { expenseId } }),
-      prisma.expense.update({
-        where: { id: expenseId },
-        data: {
-          ...baseData,
-          payments: { create: paymentsCreate },
-          splits: { create: splitsToCreateInput(payload, splits, groupId) },
-          items: itemsCreate,
-        },
-      }),
-    ]);
-
-    await recordAudit(
-      "EXPENSE",
-      expenseId,
-      "UPDATE",
-      user.id,
-      { description: payload.description, amount: amount.toString(), splitType: payload.splitType },
-      groupId,
-    );
-  } else {
-    const expense = await prisma.expense.create({
-      data: {
-        ...baseData,
-        gameSource,
-        createdById: user.id,
-        payments: { create: paymentsCreate },
-        splits: { create: splitsToCreateInput(payload, splits, groupId) },
-        items: itemsCreate,
-      },
-    });
-    expenseId = expense.id;
-
-    await recordAudit(
-      "EXPENSE",
-      expenseId,
-      "CREATE",
-      user.id,
-      { description: payload.description, amount: amount.toString(), splitType: payload.splitType },
-      groupId,
-    );
-  }
-
-  revalidatePath("/");
-  revalidatePath("/people");
-  revalidatePath("/groups");
-  revalidatePath("/occasions");
-  revalidatePath(`/expenses/${expenseId}`);
-  revalidatePath(`/groups/${groupId}`);
-  for (const id of payload.participantIds) revalidatePath(`/people/${id}`);
+  revalidateExpensePaths(result.expenseId, result.groupId, payload.participantIds);
 
   // payload.groupId (pre-resolution) reflects the user's actual choice in the form --
   // a "direct" pick still redirects to the expense, not the hidden implicit group.
-  redirect(payload.groupId ? `/groups/${payload.groupId}` : `/expenses/${expenseId}`);
+  redirect(payload.groupId ? `/groups/${payload.groupId}` : `/expenses/${result.expenseId}`);
 }
 
 /** Tags a batch of already-existing expenses with an occasion, e.g. bundling several receipts under "Cabin Trip 2026". */

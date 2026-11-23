@@ -107,6 +107,9 @@ model Person {
   createdSettlements    Settlement[]            @relation("SettlementCreatedBy")
   recurringExpensesPaid RecurringExpense[]      @relation("RecurringExpensePayer")
   auditLogs             AuditLog[]
+  oauthCodes            OauthCode[]
+  oauthTokens           OauthToken[]
+  mcpAuditLogs          McpAuditLog[]
 
   @@map("people")
 }
@@ -368,4 +371,81 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// --- Claude connector (MCP) OAuth + audit. Codes and tokens are stored only as sha256 hashes. ---
+model OauthClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique // public identifier handed out by dynamic client registration
+  clientName   String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  @@map("oauth_clients")
+}
+
+model OauthCode {
+  id            String    @id @default(cuid())
+  codeHash      String    @unique
+  clientId      String
+  personId      String
+  redirectUri   String
+  codeChallenge String
+  resource      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId])
+  @@map("oauth_codes")
+}
+
+model OauthToken {
+  id               String    @id @default(cuid())
+  familyId         String // one family per consent; refresh rotation keeps it, reuse of an old refresh token revokes it
+  accessHash       String    @unique
+  refreshHash      String    @unique
+  clientId         String
+  personId         String
+  resource         String
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime?
+  rotatedAt        DateTime?
+  revokedAt        DateTime?
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([personId])
+  @@map("oauth_tokens")
+}
+
+// One row per connector tool call. Also backs the rate limit (per token family) and the
+// duplicate protection for writes (idempotencyKey / payloadHash -> the record created earlier).
+model McpAuditLog {
+  id             String   @id @default(cuid())
+  personId       String
+  clientId       String
+  familyId       String
+  tool           String
+  write          Boolean
+  argsSummary    String
+  result         String // ok | error | rate_limited
+  detail         String?
+  idempotencyKey String?
+  payloadHash    String?
+  resultId       String? // id of the expense / settlement a write created
+  createdAt      DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([personId, tool, idempotencyKey])
+  @@index([familyId, createdAt])
+  @@index([personId, createdAt])
+  @@index([personId, tool, payloadHash, createdAt])
+  @@map("mcp_audit_logs")
 }

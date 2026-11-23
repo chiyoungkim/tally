@@ -2,6 +2,7 @@
 
 import { AuthError } from "next-auth";
 import { signIn } from "@/auth";
+import { safeNext } from "@/lib/safe-next";
 
 export async function loginAction(
   _prevState: string | undefined,
@@ -11,7 +12,7 @@ export async function loginAction(
     await signIn("credentials", {
       email: formData.get("email"),
       password: formData.get("password"),
-      redirectTo: "/",
+      redirectTo: safeNext(formData.get("next")),
     });
   } catch (error) {
     if (error instanceof AuthError) {
@@ -21,7 +22,7 @@ export async function loginAction(
   }
 }
 
-export async function googleSignInAction() {
+export async function googleSignInAction(formData: FormData) {
   // Redirects to Google; the signIn callback in src/auth.ts decides who may come back in.
-  await signIn("google", { redirectTo: "/" });
+  await signIn("google", { redirectTo: safeNext(formData.get("next")) });
 }
